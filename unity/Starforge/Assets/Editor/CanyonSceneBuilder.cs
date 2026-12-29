@@ -170,12 +170,13 @@ public static class CanyonSceneBuilder
         AddMeshObject(floor, floorMesh, GetMat("Mat_Floor"));
 
         var rng = new System.Random(4102);
-        for (var i = 0; i < 14; i++)
+        for (var i = 0; i < 10; i++)
         {
             var rubble = new GameObject($"FloorRubble_{i}");
             rubble.transform.SetParent(parent, false);
-            var z = 12f + i * 18f + (float)rng.NextDouble() * 6f;
-            var x = ((float)rng.NextDouble() - 0.5f) * 14f;
+            var z = 12f + i * 22f + (float)rng.NextDouble() * 6f;
+            var side = i % 2 == 0 ? -1f : 1f;
+            var x = side * (10f + (float)rng.NextDouble() * 6f);
             rubble.transform.localPosition = new Vector3(x, -0.35f + (float)rng.NextDouble() * 0.2f, z);
             rubble.transform.localRotation = Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, (float)rng.NextDouble() * 12f - 6f);
             rubble.transform.localScale = Vector3.one * (1.2f + (float)rng.NextDouble() * 2.5f);
@@ -215,14 +216,14 @@ public static class CanyonSceneBuilder
     static void ScatterWallDebris(Transform parent)
     {
         var rng = new System.Random(8821);
-        for (var i = 0; i < 28; i++)
+        for (var i = 0; i < 22; i++)
         {
             var side = i % 2 == 0 ? -1f : 1f;
             var z = 8f + (float)rng.NextDouble() * (CanyonLength - 16f);
             var chunk = new GameObject($"LedgeRock_{i}");
             chunk.transform.SetParent(parent, false);
-            var setback = CorridorHalfWidth + 4f + (float)rng.NextDouble() * 16f;
-            chunk.transform.localPosition = new Vector3(side * setback, 2f + (float)rng.NextDouble() * 28f, z);
+            var setback = CorridorHalfWidth + 12f + (float)rng.NextDouble() * 22f;
+            chunk.transform.localPosition = new Vector3(side * setback, 4f + (float)rng.NextDouble() * 32f, z);
             chunk.transform.localRotation = Quaternion.Euler(
                 (float)rng.NextDouble() * 25f - 12f,
                 (float)rng.NextDouble() * 360f,
@@ -347,6 +348,18 @@ public static class CanyonSceneBuilder
             return band;
         }
 
+        var frontCount = verts.Count;
+        var backVerts = new List<Vector3>();
+        const float shellDepth = 10f;
+        for (var i = 0; i < frontCount; i++)
+        {
+            var v = verts[i];
+            var depthNoise = Mathf.PerlinNoise(v.z * 0.08f, v.y * 0.06f + seed) * 4f;
+            backVerts.Add(new Vector3(v.x - side * (shellDepth + depthNoise), v.y * 0.98f, v.z));
+        }
+
+        verts.AddRange(backVerts);
+
         for (var zi = 0; zi < zRes - 1; zi++)
         {
             for (var yi = 0; yi < yRes - 1; yi++)
@@ -356,17 +369,56 @@ public static class CanyonSceneBuilder
                 var c = Idx(zi, yi + 1);
                 var d = Idx(zi + 1, yi + 1);
 
-                void AddQuad(int i0, int i1, int i2, int i3)
+                void AddFrontQuad(int i0, int i1, int i2, int i3)
                 {
                     var midY = (verts[i0].y + verts[i1].y + verts[i2].y + verts[i3].y) * 0.25f;
                     var crestEst = WallHeightAt((verts[i0].z + verts[i3].z) * 0.5f);
                     var yNorm = crestEst > 0.01f ? midY / crestEst : 0f;
                     var si = StrataIndex(yNorm, verts[i0].z, verts[i0].x);
-                    subTris[si].Add(i0); subTris[si].Add(i2); subTris[si].Add(i1);
-                    subTris[si].Add(i1); subTris[si].Add(i2); subTris[si].Add(i3);
+                    if (isLeft)
+                    {
+                        subTris[si].Add(i0); subTris[si].Add(i2); subTris[si].Add(i1);
+                        subTris[si].Add(i1); subTris[si].Add(i2); subTris[si].Add(i3);
+                    }
+                    else
+                    {
+                        subTris[si].Add(i0); subTris[si].Add(i1); subTris[si].Add(i2);
+                        subTris[si].Add(i1); subTris[si].Add(i3); subTris[si].Add(i2);
+                    }
                 }
 
-                AddQuad(a, b, c, d);
+                AddFrontQuad(a, b, c, d);
+
+                var ba = frontCount + a;
+                var bb = frontCount + b;
+                var bc = frontCount + c;
+                var bd = frontCount + d;
+                var dark = 0;
+                if (isLeft)
+                {
+                    subTris[dark].Add(ba); subTris[dark].Add(bb); subTris[dark].Add(bc);
+                    subTris[dark].Add(bb); subTris[dark].Add(bd); subTris[dark].Add(bc);
+                }
+                else
+                {
+                    subTris[dark].Add(ba); subTris[dark].Add(bc); subTris[dark].Add(bb);
+                    subTris[dark].Add(bb); subTris[dark].Add(bc); subTris[dark].Add(bd);
+                }
+
+                if (yi == yRes - 2)
+                {
+                    var top = strataMats - 1;
+                    if (isLeft)
+                    {
+                        subTris[top].Add(c); subTris[top].Add(d); subTris[top].Add(bc);
+                        subTris[top].Add(d); subTris[top].Add(bd); subTris[top].Add(bc);
+                    }
+                    else
+                    {
+                        subTris[top].Add(c); subTris[top].Add(bc); subTris[top].Add(d);
+                        subTris[top].Add(d); subTris[top].Add(bc); subTris[top].Add(bd);
+                    }
+                }
             }
         }
 
