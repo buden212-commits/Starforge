@@ -355,8 +355,7 @@ public static class CanyonSceneBuilder
     {
         var yNorm = Mathf.Clamp01(Mathf.Max(y, 0f) / CliffHeight);
         var inner = InnerWallMagnitude(z, seed);
-        const float reliefInset = 1.15f;
-        var reliefBase = inner + reliefInset;
+        var reliefBase = inner + 0.1f;
         if (y < SheerCliffHeight)
         {
             var sheerT = Mathf.Pow(Mathf.Clamp01(y / SheerCliffHeight), 4f);
