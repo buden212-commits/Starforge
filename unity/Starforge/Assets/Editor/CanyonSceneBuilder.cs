@@ -296,10 +296,10 @@ public static class CanyonSceneBuilder
     static float OutwardMagnitude(float y, float z, float seed)
     {
         var yNorm = Mathf.Clamp01(Mathf.Max(y, 0f) / CliffHeight);
-        var inner = InnerWallMagnitude(z, seed);
-        var column = inner + 5.5f + PlanBulge(z, seed) * 0.7f;
+        var laneEdge = InnerWallMagnitude(z, seed);
         var skyline = Mathf.Max(0f, Mathf.PerlinNoise(z * 0.024f + seed, 9f) - 0.45f) * 20f * yNorm;
-        return column + skyline + OutwardRelief(y, z, yNorm, seed);
+        var relief = OutwardRelief(y, z, yNorm, seed) + PlanBulge(z, seed) * 0.55f;
+        return laneEdge + skyline + relief;
     }
 
     static Mesh CreateContinuousCliffMesh(bool isLeft, float seed)
@@ -309,18 +309,17 @@ public static class CanyonSceneBuilder
         var side = isLeft ? -1f : 1f;
         var zMin = CanyonZStart - 12f;
         var zMax = CanyonZStart + CanyonLength + 36f;
-        var verts = new List<Vector3>(yRes * zRes * 3);
-        var uvs = new List<Vector2>(yRes * zRes * 3);
+        var verts = new List<Vector3>(yRes * zRes * 2);
+        var uvs = new List<Vector2>(yRes * zRes * 2);
         var tris = new List<int>();
 
-        int Idx(int zi, int yi, int layer) => (zi * yRes + yi) * 2 + layer;
+        int Idx(int zi, int yi) => zi * yRes + yi;
 
         for (var zi = 0; zi < zRes; zi++)
         {
             var tz = zi / (float)(zRes - 1);
             var z = Mathf.Lerp(zMin, zMax, tz);
             var crest = CrestHeight(z, seed);
-            var innerMag = InnerWallMagnitude(z, seed);
             for (var yi = 0; yi < yRes; yi++)
             {
                 var ty = yi / (float)(yRes - 1);
@@ -332,13 +331,10 @@ public static class CanyonSceneBuilder
                     y += (Mathf.PerlinNoise(seed + zi * 0.17f, ty * 5.2f) - 0.52f) * 9f * st;
                 }
 
-                var outerMag = Mathf.Max(OutwardMagnitude(y, z, seed), innerMag + 2.2f);
-                var pi = new Vector3(side * innerMag, y, z);
-                var po = new Vector3(side * outerMag, y, z);
-                verts.Add(pi);
-                verts.Add(po);
-                uvs.Add(RockFaceUv(pi, seed + (isLeft ? 0.7f : 0f)));
-                uvs.Add(RockFaceUv(po, seed + 19f));
+                var mag = OutwardMagnitude(y, z, seed);
+                var p = new Vector3(side * mag, y, z);
+                verts.Add(p);
+                uvs.Add(RockFaceUv(p, seed + (isLeft ? 0.9f : 0f)));
             }
         }
 
@@ -346,27 +342,19 @@ public static class CanyonSceneBuilder
         {
             for (var yi = 0; yi < yRes - 1; yi++)
             {
-                var ia = Idx(zi, yi, 0);
-                var ib = Idx(zi + 1, yi, 0);
-                var ic = Idx(zi, yi + 1, 0);
-                var id = Idx(zi + 1, yi + 1, 0);
-                var oa = Idx(zi, yi, 1);
-                var ob = Idx(zi + 1, yi, 1);
-                var oc = Idx(zi, yi + 1, 1);
-                var od = Idx(zi + 1, yi + 1, 1);
+                var a = Idx(zi, yi);
+                var b = Idx(zi + 1, yi);
+                var c = Idx(zi, yi + 1);
+                var d = Idx(zi + 1, yi + 1);
                 if (isLeft)
                 {
-                    tris.Add(ia); tris.Add(ic); tris.Add(ib);
-                    tris.Add(ib); tris.Add(ic); tris.Add(id);
-                    tris.Add(oa); tris.Add(ob); tris.Add(oc);
-                    tris.Add(ob); tris.Add(od); tris.Add(oc);
+                    tris.Add(a); tris.Add(c); tris.Add(b);
+                    tris.Add(b); tris.Add(c); tris.Add(d);
                 }
                 else
                 {
-                    tris.Add(ia); tris.Add(ib); tris.Add(ic);
-                    tris.Add(ib); tris.Add(id); tris.Add(ic);
-                    tris.Add(oa); tris.Add(oc); tris.Add(ob);
-                    tris.Add(ob); tris.Add(oc); tris.Add(od);
+                    tris.Add(a); tris.Add(b); tris.Add(c);
+                    tris.Add(b); tris.Add(d); tris.Add(c);
                 }
             }
         }
@@ -378,7 +366,7 @@ public static class CanyonSceneBuilder
             var z = Mathf.Lerp(zMin, zMax, tz);
             for (var yi = 0; yi < yRes; yi++)
             {
-                var front = verts[Idx(zi, yi, 1)];
+                var front = verts[Idx(zi, yi)];
                 var wobble = Mathf.PerlinNoise(z * 0.02f + seed, front.y * 0.03f) * 8f;
                 var xb = side * (Mathf.Abs(front.x) + CliffBackDepth * 0.55f + wobble);
                 var pb = new Vector3(xb, front.y, z);
@@ -387,7 +375,7 @@ public static class CanyonSceneBuilder
             }
         }
 
-        int B(int zi, int yi) => backOff + zi * yRes + yi;
+        int B(int zi, int yi) => backOff + Idx(zi, yi);
 
         for (var zi = 0; zi < zRes - 1; zi++)
         {
@@ -412,14 +400,14 @@ public static class CanyonSceneBuilder
 
         for (var yi = 0; yi < yRes - 1; yi++)
         {
-            var a = Idx(0, yi, 1);
-            var b = Idx(0, yi + 1, 1);
+            var a = Idx(0, yi);
+            var b = Idx(0, yi + 1);
             var c = B(0, yi);
             var d = B(0, yi + 1);
             tris.Add(a); tris.Add(c); tris.Add(b);
             tris.Add(b); tris.Add(c); tris.Add(d);
-            a = Idx(zRes - 1, yi, 1);
-            b = Idx(zRes - 1, yi + 1, 1);
+            a = Idx(zRes - 1, yi);
+            b = Idx(zRes - 1, yi + 1);
             c = B(zRes - 1, yi);
             d = B(zRes - 1, yi + 1);
             tris.Add(a); tris.Add(b); tris.Add(c);
