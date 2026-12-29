@@ -19,7 +19,7 @@ public static class CanyonSceneBuilder
     const float CanyonZStart = -24f;
 
     const int StrataBandCount = 5;
-    const float CliffThickness = 20f;
+    const float CliffHeight = 58f;
     const float CliffUvSpan = 68f;
 
     public static void Build()
@@ -75,7 +75,7 @@ public static class CanyonSceneBuilder
         var cliffRight = GameObject.Find("Cliff_Wall_Right");
         var fog = RenderSettings.fog;
         Debug.Log($"CanyonSceneBuilder.Verify: meshes={meshes}, cliffs L/R={cliffLeft != null}/{cliffRight != null}, fog={fog}");
-        if (cliffLeft == null || cliffRight == null || meshes < 3 || !fog)
+        if (cliffLeft == null || cliffRight == null || meshes < 5 || !fog)
         {
             Debug.LogError("CanyonSceneBuilder.Verify: canyon incomplete.");
             EditorApplication.Exit(1);
@@ -127,15 +127,11 @@ public static class CanyonSceneBuilder
     {
         const string texPath = "Assets/Materials/Canyon/Tex_CliffStrata.png";
         const string matPath = "Assets/Materials/Canyon/Mat_CliffFace.mat";
-        var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
-        if (tex == null)
-        {
-            tex = BuildStrataTexture();
-            var bytes = tex.EncodeToPNG();
-            File.WriteAllBytes(Path.Combine(Application.dataPath, "Materials/Canyon/Tex_CliffStrata.png"), bytes);
-            AssetDatabase.ImportAsset(texPath);
-            tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
-        }
+        var tex = BuildStrataTexture();
+        var bytes = tex.EncodeToPNG();
+        File.WriteAllBytes(Path.Combine(Application.dataPath, "Materials/Canyon/Tex_CliffStrata.png"), bytes);
+        AssetDatabase.ImportAsset(texPath);
+        tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
 
         var existing = AssetDatabase.LoadAssetAtPath<Material>(matPath);
         var shader = Shader.Find("Universal Render Pipeline/Lit");
@@ -170,7 +166,7 @@ public static class CanyonSceneBuilder
         var bandH = h / (float)palette.Length;
         for (var y = 0; y < h; y++)
         {
-            var wobble = Mathf.Sin(y * 0.09f) * 3f + Mathf.Sin(y * 0.023f) * 6f;
+            var wobble = Mathf.Sin(y * 0.045f) * 5f + Mathf.Sin(y * 0.017f) * 4f;
             var band = Mathf.FloorToInt((y + wobble) / bandH) % palette.Length;
             if (band < 0)
                 band += palette.Length;
@@ -231,7 +227,66 @@ public static class CanyonSceneBuilder
         var wallRoot = new GameObject(isLeft ? "Cliff_Wall_Left" : "Cliff_Wall_Right");
         wallRoot.transform.SetParent(parent, false);
         var seed = isLeft ? 11f : 73f;
-        AddMeshObject(wallRoot, CreateCliffSlabMesh(isLeft, seed), GetMat("Mat_CliffFace"));
+        AddMeshObject(wallRoot, CreateCliffMonolithMesh(isLeft, seed), GetMat("Mat_CliffFace"));
+        var backGo = new GameObject(isLeft ? "Cliff_Back_Left" : "Cliff_Back_Right");
+        backGo.transform.SetParent(wallRoot.transform, false);
+        AddMeshObject(backGo, CreateCliffBackMesh(isLeft, seed), GetMat("Mat_RockDark"));
+    }
+
+    static Mesh CreateCliffBackMesh(bool isLeft, float seed)
+    {
+        const int yRes = 36;
+        const int zRes = 64;
+        var side = isLeft ? -1f : 1f;
+        var zMin = CanyonZStart - 8f;
+        var zMax = CanyonZStart + CanyonLength + 32f;
+        var backInset = 34f;
+        var verts = new List<Vector3>();
+        var tris = new List<int>();
+
+        for (var zi = 0; zi < zRes; zi++)
+        {
+            var z = Mathf.Lerp(zMin, zMax, zi / (float)(zRes - 1));
+            var crest = CliffHeight + 8f + Mathf.PerlinNoise(z * 0.01f + seed, seed) * 18f;
+            for (var yi = 0; yi < yRes; yi++)
+            {
+                var ty = yi / (float)(yRes - 1);
+                var y = Mathf.Lerp(-1f, crest, ty);
+                if (yi >= yRes - 3)
+                    y += (Mathf.PerlinNoise(z * 0.06f, seed + yi) - 0.5f) * 8f;
+                var x = side * (FlightHalfWidth + backInset);
+                verts.Add(new Vector3(x, y, z));
+            }
+        }
+
+        int Idx(int zi, int yi) => zi * yRes + yi;
+        for (var zi = 0; zi < zRes - 1; zi++)
+        {
+            for (var yi = 0; yi < yRes - 1; yi++)
+            {
+                var a = Idx(zi, yi);
+                var b = Idx(zi + 1, yi);
+                var c = Idx(zi, yi + 1);
+                var d = Idx(zi + 1, yi + 1);
+                if (isLeft)
+                {
+                    tris.Add(a); tris.Add(b); tris.Add(c);
+                    tris.Add(b); tris.Add(d); tris.Add(c);
+                }
+                else
+                {
+                    tris.Add(a); tris.Add(c); tris.Add(b);
+                    tris.Add(b); tris.Add(c); tris.Add(d);
+                }
+            }
+        }
+
+        var mesh = new Mesh { name = isLeft ? "CliffBackLeft" : "CliffBackRight" };
+        mesh.indexFormat = IndexFormat.UInt32;
+        mesh.SetVertices(verts);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
+        return mesh;
     }
 
     static Mesh CreateCorridorFloorMesh()
@@ -273,126 +328,116 @@ public static class CanyonSceneBuilder
         return mesh;
     }
 
-    static Mesh CreateCliffSlabMesh(bool isLeft, float seed)
+    static Mesh CreateCliffMonolithMesh(bool isLeft, float seed)
     {
-        const int yRes = 54;
-        const int zRes = 104;
+        const int yRes = 52;
+        const int zRes = 112;
         var side = isLeft ? -1f : 1f;
         var zMin = CanyonZStart - 10f;
         var zMax = CanyonZStart + CanyonLength + 40f;
-        var grid = zRes * yRes;
 
-        var verts = new List<Vector3>(grid * 2);
-        var uvs = new List<Vector2>(grid * 2);
-        var tris = new List<int>();
+        var depthByY = new float[yRes];
+        var yProfile = new float[yRes];
+        var yPos = new float[zRes, yRes];
+        var zPos = new float[zRes, yRes];
 
         float Crest(float z) =>
-            54f + Mathf.PerlinNoise(z * 0.016f + seed, seed) * 24f
-                + Mathf.PerlinNoise(z * 0.038f, seed + 2f) * 9f;
+            CliffHeight + 5f + Mathf.PerlinNoise(z * 0.011f + seed, seed + 0.2f) * 26f
+                + Mathf.PerlinNoise(z * 0.024f, seed + 3f) * 12f;
 
-        float SetbackAt(float ty)
+        for (var yi = 0; yi < yRes; yi++)
         {
-            var recess = Mathf.Lerp(3f, 18f, Mathf.Pow(ty, 0.9f));
-            var pocket = Mathf.Max(0f, Mathf.PerlinNoise(ty * 5.5f + seed, seed * 0.17f) - 0.53f) * 7f * ty;
-            var rough = (Mathf.PerlinNoise(ty * 7.5f + seed, ty * 3f) - 0.5f) * 1.4f * Mathf.SmoothStep(0.15f, 1f, ty);
-            return recess - pocket + rough;
+            var ty = yi / (float)(yRes - 1);
+            var yNorm = ty;
+            var bulk = Mathf.Lerp(2f, 28f, Mathf.Pow(yNorm, 0.72f));
+            var weather = (Mathf.PerlinNoise(seed * 0.31f, yNorm * 1.65f) - 0.5f) * 8f;
+            weather += (Mathf.PerlinNoise(seed + 7f, yNorm * 4.5f) - 0.5f) * 4f;
+            weather *= Mathf.SmoothStep(0.12f, 0.95f, yNorm);
+            depthByY[yi] = bulk + weather;
         }
 
-        Vector2 StrataUv(float z, float y)
+        var uniformTop = CliffHeight + 10f;
+        for (var yi = 0; yi < yRes; yi++)
         {
-            var v = (y + z * 0.16f) / CliffUvSpan;
-            v += (Mathf.PerlinNoise(z * 0.018f, y * 0.05f + seed) - 0.5f) * 0.04f;
-            var u = (z - zMin) / (zMax - zMin);
-            return new Vector2(u * 2.5f, v * 5.5f);
+            var ty = yi / (float)(yRes - 1);
+            yProfile[yi] = Mathf.Lerp(-0.28f, uniformTop, ty);
         }
 
-        int F(int zi, int yi) => zi * yRes + yi;
-        int B(int zi, int yi) => grid + zi * yRes + yi;
-
+        const float skylineStart = 0.82f;
         for (var zi = 0; zi < zRes; zi++)
         {
             var tz = zi / (float)(zRes - 1);
             var z = Mathf.Lerp(zMin, zMax, tz);
+            zPos[zi, 0] = z;
             var crest = Crest(z);
+            var skyBase = Mathf.Lerp(uniformTop * skylineStart, uniformTop, 0.5f);
             for (var yi = 0; yi < yRes; yi++)
             {
                 var ty = yi / (float)(yRes - 1);
-                var y = Mathf.Lerp(-0.34f, crest, ty);
-                if (yi >= yRes - 5)
-                    y += (Mathf.PerlinNoise(z * 0.22f, seed + yi * 0.3f) - 0.5f) * 7f;
-                var farT = Mathf.InverseLerp(CanyonZStart + CanyonLength - 75f, CanyonZStart + CanyonLength + 15f, z);
-                var farPull = Mathf.SmoothStep(0f, 1f, farT) * 18f;
-                var xf = side * (FlightHalfWidth + SetbackAt(ty) - farPull);
+                var y = yProfile[yi];
+                if (ty > skylineStart)
+                {
+                    var st = (ty - skylineStart) / (1f - skylineStart);
+                    y = Mathf.Lerp(skyBase, crest, st);
+                    if (yi >= yRes - 6)
+                        y += (Mathf.PerlinNoise(z * 0.07f + seed, yi * 0.35f) - 0.5f) * 12f;
+                }
+
+                yPos[zi, yi] = y;
+                zPos[zi, yi] = z;
+            }
+        }
+
+        var verts = new List<Vector3>(zRes * yRes);
+        var uvs = new List<Vector2>(zRes * yRes);
+        var tris = new List<int>();
+
+        Vector2 StrataUv(float z, float y, float xf)
+        {
+            var creep = (Mathf.PerlinNoise(y * 0.05f + seed, z * 0.018f) - 0.5f) * 3.5f;
+            var v = (y + creep) / CliffUvSpan;
+            var u = (z - zMin) / (zMax - zMin);
+            u += (Mathf.PerlinNoise(z * 0.02f, y * 0.03f) - 0.5f) * 0.08f;
+            return new Vector2(u * 1.6f, v * 5.2f);
+        }
+
+        for (var zi = 0; zi < zRes; zi++)
+        {
+            var z = zPos[zi, 0];
+            for (var yi = 0; yi < yRes; yi++)
+            {
+                var y = yPos[zi, yi];
+                var d = depthByY[yi];
+                var xf = side * (FlightHalfWidth + d);
                 verts.Add(new Vector3(xf, y, z));
-                uvs.Add(StrataUv(z, y));
-                verts.Add(new Vector3(xf + side * CliffThickness, y, z));
-                uvs.Add(StrataUv(z, y));
+                uvs.Add(StrataUv(z, y, xf));
             }
         }
+
+        int Idx(int zi, int yi) => zi * yRes + yi;
 
         for (var zi = 0; zi < zRes - 1; zi++)
         {
             for (var yi = 0; yi < yRes - 1; yi++)
             {
-                var fa = F(zi, yi);
-                var fb = F(zi + 1, yi);
-                var fc = F(zi, yi + 1);
-                var fd = F(zi + 1, yi + 1);
+                var a = Idx(zi, yi);
+                var b = Idx(zi + 1, yi);
+                var c = Idx(zi, yi + 1);
+                var d = Idx(zi + 1, yi + 1);
                 if (isLeft)
                 {
-                    tris.Add(fa); tris.Add(fc); tris.Add(fb);
-                    tris.Add(fb); tris.Add(fc); tris.Add(fd);
+                    tris.Add(a); tris.Add(c); tris.Add(b);
+                    tris.Add(b); tris.Add(c); tris.Add(d);
                 }
                 else
                 {
-                    tris.Add(fa); tris.Add(fb); tris.Add(fc);
-                    tris.Add(fb); tris.Add(fd); tris.Add(fc);
-                }
-
-                var ba = B(zi, yi);
-                var bb = B(zi + 1, yi);
-                var bc = B(zi, yi + 1);
-                var bd = B(zi + 1, yi + 1);
-                if (isLeft)
-                {
-                    tris.Add(ba); tris.Add(bb); tris.Add(bc);
-                    tris.Add(bb); tris.Add(bd); tris.Add(bc);
-                }
-                else
-                {
-                    tris.Add(ba); tris.Add(bc); tris.Add(bb);
-                    tris.Add(bb); tris.Add(bc); tris.Add(bd);
+                    tris.Add(a); tris.Add(b); tris.Add(c);
+                    tris.Add(b); tris.Add(d); tris.Add(c);
                 }
             }
         }
 
-        void SideEnd(int zi)
-        {
-            for (var yi = 0; yi < yRes - 1; yi++)
-            {
-                var fa = F(zi, yi);
-                var fc = F(zi, yi + 1);
-                var ba = B(zi, yi);
-                var bc = B(zi, yi + 1);
-                tris.Add(fa); tris.Add(ba); tris.Add(fc);
-                tris.Add(ba); tris.Add(bc); tris.Add(fc);
-            }
-        }
-
-        SideEnd(0);
-        SideEnd(zRes - 1);
-
-        for (var zi = 0; zi < zRes - 1; zi++)
-        {
-            var fa = F(zi, yRes - 1);
-            var fb = F(zi + 1, yRes - 1);
-            var ba = B(zi, yRes - 1);
-            var bb = B(zi + 1, yRes - 1);
-            tris.Add(fa); tris.Add(fb); tris.Add(ba);
-            tris.Add(fb); tris.Add(bb); tris.Add(ba);
-        }
-
-        var mesh = new Mesh { name = isLeft ? "CliffSlabLeft" : "CliffSlabRight" };
+        var mesh = new Mesh { name = isLeft ? "CliffMonolithLeft" : "CliffMonolithRight" };
         mesh.indexFormat = IndexFormat.UInt32;
         mesh.SetVertices(verts);
         mesh.SetUVs(0, uvs);
