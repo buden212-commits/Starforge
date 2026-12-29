@@ -2,3 +2,11 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+
+# Accidental Unity Editor output at repo root (not unity/Starforge)
+/Library/
+/Temp/
+/Logs/
+/UserSettings/
+/ProjectSettings/
+/Packages/
