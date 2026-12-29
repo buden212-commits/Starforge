@@ -25,7 +25,7 @@ public static class CanyonSceneBuilder
     const float SheerWallThickness = 10f;
     const float CorridorClearance = 1.15f;
     const float LaneHalfWidth = 8.5f;
-    const float WallFaceRadius = FlightHalfWidth + 0.42f;
+    const float WallFaceRadius = LaneHalfWidth + 0.62f;
     const float StrataLayerSpacing = 5.2f;
     const float CliffBackDepth = 42f;
 
@@ -243,61 +243,67 @@ public static class CanyonSceneBuilder
         var cliff = new GameObject("Cliff_Surface");
         cliff.transform.SetParent(wallRoot.transform, false);
         AddMeshObject(cliff, CreateContinuousCliffMesh(isLeft, seed), GetMat("Mat_CliffFace"));
-        BuildLaneToe(wallRoot.transform, isLeft, seed);
+        BuildLaneSeamWall(wallRoot.transform, isLeft, seed);
     }
 
-    static void BuildLaneToe(Transform parent, bool isLeft, float seed)
+    /// <summary>Vertical rock at the lane edge to close floor gaps (no horizontal shoulders).</summary>
+    static void BuildLaneSeamWall(Transform parent, bool isLeft, float seed)
     {
-        var mesh = CreateLaneToeMesh(isLeft, seed);
-        var go = new GameObject(isLeft ? "Cliff_LaneToe_Left" : "Cliff_LaneToe_Right");
+        var mesh = CreateLaneSeamWallMesh(isLeft, seed);
+        var go = new GameObject(isLeft ? "Cliff_LaneSeam_Left" : "Cliff_LaneSeam_Right");
         go.transform.SetParent(parent, false);
         AddMeshObject(go, mesh, GetMat("Mat_CliffFace"));
     }
 
-    static Mesh CreateLaneToeMesh(bool isLeft, float seed)
+    static Mesh CreateLaneSeamWallMesh(bool isLeft, float seed)
     {
         var side = isLeft ? -1f : 1f;
         const int zSeg = 120;
+        const int ySeg = 6;
         var zMin = CanyonZStart - 12f;
         var zMax = CanyonZStart + CanyonLength + 36f;
-        var verts = new List<Vector3>(zSeg * 4);
+        var verts = new List<Vector3>();
         var tris = new List<int>();
-        var uvs = new List<Vector2>(zSeg * 4);
-        var inner = LaneHalfWidth;
+        var uvs = new List<Vector2>();
 
+        int Idx(int zi, int yi) => zi * ySeg + yi;
         for (var zi = 0; zi < zSeg; zi++)
         {
             var tz = zi / (float)(zSeg - 1);
             var z = Mathf.Lerp(zMin, zMax, tz);
-            var outer = OutwardMagnitude(0.4f, z, seed) - 0.35f;
-            outer = Mathf.Max(outer, WallFaceRadius + 0.5f);
-            var y = -0.46f + (Mathf.PerlinNoise(z * 0.03f + seed, 0.4f) - 0.5f) * 0.12f;
-            var i0 = verts.Count;
-            verts.Add(new Vector3(side * inner, y, z));
-            verts.Add(new Vector3(side * outer, y, z));
-            verts.Add(new Vector3(side * inner, y + 0.35f, z));
-            verts.Add(new Vector3(side * outer, y + 0.35f, z));
-            for (var k = 0; k < 4; k++)
-                uvs.Add(RockFaceUv(verts[i0 + k], seed + 52f));
-            if (zi == 0)
-                continue;
-            var p = i0 - 4;
-            var c = i0;
-            tris.Add(p); tris.Add(c + 1); tris.Add(c);
-            tris.Add(p); tris.Add(p + 1); tris.Add(c + 1);
-            tris.Add(p + 2); tris.Add(c + 2); tris.Add(c + 3);
-            tris.Add(p + 2); tris.Add(c + 3); tris.Add(p + 3);
-            tris.Add(p + 1); tris.Add(p + 2); tris.Add(c + 1);
-            tris.Add(c + 1); tris.Add(p + 2); tris.Add(c + 2);
+            var mag = WallFaceRadius + 0.06f;
+            for (var yi = 0; yi < ySeg; yi++)
+            {
+                var ty = yi / (float)(ySeg - 1);
+                var y = Mathf.Lerp(-0.56f, 1.8f, ty);
+                var p = new Vector3(side * mag, y, z);
+                verts.Add(p);
+                uvs.Add(RockFaceUv(p, seed + 61f));
+            }
         }
 
-        ClampVerticesOutwardOnly(verts, side);
-        var mesh = new Mesh { name = isLeft ? "LaneToeLeft" : "LaneToeRight" };
-        mesh.SetVertices(verts);
-        mesh.SetUVs(0, uvs);
-        mesh.SetTriangles(tris, 0);
-        mesh.RecalculateNormals();
-        return mesh;
+        for (var zi = 0; zi < zSeg - 1; zi++)
+        {
+            for (var yi = 0; yi < ySeg - 1; yi++)
+            {
+                var a = Idx(zi, yi);
+                var b = Idx(zi + 1, yi);
+                var c = Idx(zi, yi + 1);
+                var d = Idx(zi + 1, yi + 1);
+                if (isLeft)
+                {
+                    tris.Add(a); tris.Add(c); tris.Add(b);
+                    tris.Add(b); tris.Add(c); tris.Add(d);
+                }
+                else
+                {
+                    tris.Add(a); tris.Add(b); tris.Add(c);
+                    tris.Add(b); tris.Add(d); tris.Add(c);
+                }
+            }
+        }
+
+        return ToFlatShadedMesh(verts, uvs, tris);
     }
 
     static float CrestHeight(float z, float seed)
@@ -319,7 +325,7 @@ public static class CanyonSceneBuilder
         var crag = Mathf.PerlinNoise(z * 0.19f + seed, y * 0.31f);
         crag = Mathf.Pow(Mathf.Clamp01(crag - 0.5f), 2f) * 14f;
         var midBoost = y > 1.5f && y < 48f ? 1.55f : 1.1f;
-        var relief = (ridge * (10f + yNorm * 20f) + crag) * midBoost;
+        var relief = (ridge * (14f + yNorm * 28f) + crag) * midBoost;
         relief += MidCliffColumnRelief(y, z, seed);
         return relief;
     }
@@ -345,9 +351,12 @@ public static class CanyonSceneBuilder
     static float OutwardMagnitude(float y, float z, float seed)
     {
         var yNorm = Mathf.Clamp01(Mathf.Max(y, 0f) / CliffHeight);
-        var face = WallFaceRadius + PlanBulge(z, seed);
-        var skyline = Mathf.Max(0f, Mathf.PerlinNoise(z * 0.024f + seed, 9f) - 0.45f) * 16f * yNorm;
-        return face + skyline + OutwardRelief(y, z, yNorm, seed);
+        var column = WallFaceRadius + 5f + PlanBulge(z, seed) * 0.65f;
+        var skyline = Mathf.Max(0f, Mathf.PerlinNoise(z * 0.024f + seed, 9f) - 0.45f) * 18f * yNorm;
+        var mag = column + skyline + OutwardRelief(y, z, yNorm, seed);
+        if (y < 2f)
+            mag = Mathf.Max(mag, WallFaceRadius + 2.5f + OutwardRelief(Mathf.Max(y, 0.5f), z, yNorm, seed) * 0.5f);
+        return mag;
     }
 
     static Mesh CreateContinuousCliffMesh(bool isLeft, float seed)
@@ -539,7 +548,7 @@ public static class CanyonSceneBuilder
         for (var i = 0; i < verts.Count; i++)
         {
             var v = verts[i];
-            var minMag = LaneHalfWidth + 0.15f;
+            var minMag = WallFaceRadius - 0.05f;
             var mag = Mathf.Abs(v.x);
             if (mag < minMag)
                 mag = minMag;
