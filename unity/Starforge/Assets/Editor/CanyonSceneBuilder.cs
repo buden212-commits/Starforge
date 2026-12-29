@@ -21,8 +21,8 @@ public static class CanyonSceneBuilder
     const int StrataBandCount = 5;
     const float CliffHeight = 58f;
     const float CliffUvSpan = 68f;
-    const float CliffInnerSetback = 4.6f;
-    const float CorridorClearance = 2.4f;
+    const float CliffInnerSetback = 5.8f;
+    const float CorridorClearance = 3.6f;
 
     public static void Build()
     {
@@ -77,7 +77,7 @@ public static class CanyonSceneBuilder
         var cliffRight = GameObject.Find("Cliff_Wall_Right");
         var fog = RenderSettings.fog;
         Debug.Log($"CanyonSceneBuilder.Verify: meshes={meshes}, cliffs L/R={cliffLeft != null}/{cliffRight != null}, fog={fog}");
-        if (cliffLeft == null || cliffRight == null || meshes < 28 || !fog)
+        if (cliffLeft == null || cliffRight == null || meshes < 22 || !fog)
         {
             Debug.LogError("CanyonSceneBuilder.Verify: canyon incomplete.");
             EditorApplication.Exit(1);
@@ -241,7 +241,6 @@ public static class CanyonSceneBuilder
         var rng = new System.Random((int)(seed * 8191f));
         var index = 0;
         var z = CanyonZStart - 8f;
-        var detailMat = GetMat("Mat_CliffFace");
         while (z < CanyonZStart + CanyonLength + 28f)
         {
             var zLen = 26f + (float)rng.NextDouble() * 34f;
@@ -252,12 +251,12 @@ public static class CanyonSceneBuilder
             var chunk = new GameObject($"CliffMass_{index:D2}");
             chunk.transform.SetParent(wallRoot.transform, false);
             var mesh = CreateIrregularRockMassMesh(isLeft, chunkSeed, centerZ, zLen, height, outer);
-            AddMeshObject(chunk, mesh, index % 3 == 0 ? detailMat : PickRockMaterial(index, chunkSeed));
+            AddMeshObject(chunk, mesh, PickRockMaterial(index, chunkSeed));
             index++;
             z += zLen * (0.74f + (float)rng.NextDouble() * 0.32f);
         }
 
-        for (var s = 0; s < 4; s++)
+        for (var s = 0; s < 3; s++)
         {
             var spireZ = CanyonZStart + 40f + (float)rng.NextDouble() * (CanyonLength - 60f);
             var spire = new GameObject($"CliffSpire_{s:D2}");
@@ -269,25 +268,15 @@ public static class CanyonSceneBuilder
                 PickRockMaterial(s + 40, seed + s));
         }
 
-        for (var l = 0; l < 4; l++)
-        {
-            var ledgeZ = CanyonZStart + 18f + (float)rng.NextDouble() * (CanyonLength - 10f);
-            var ledge = new GameObject($"CliffLedge_{l:D2}");
-            ledge.transform.SetParent(wallRoot.transform, false);
-            AddMeshObject(ledge,
-                CreateIrregularRockMassMesh(isLeft, seed + 900f + l * 33f, ledgeZ,
-                    14f + (float)rng.NextDouble() * 14f, 14f + (float)rng.NextDouble() * 12f,
-                    16f + (float)rng.NextDouble() * 10f, minHeightAboveFloor: 14f),
-                PickRockMaterial(l + 80, seed + l * 3f));
-        }
     }
 
     static void EnforceCorridorClearance(List<Vector3> verts, float side)
     {
-        var bound = FlightHalfWidth + CorridorClearance;
         for (var i = 0; i < verts.Count; i++)
         {
             var v = verts[i];
+            var low = v.y < 22f;
+            var bound = FlightHalfWidth + CorridorClearance + (low ? 1.8f : 0f);
             if (side < 0f)
                 v.x = Mathf.Min(v.x, -bound);
             else
@@ -298,9 +287,13 @@ public static class CanyonSceneBuilder
 
     static Vector2 RockFaceUv(Vector3 world, float seed)
     {
-        var n = Mathf.PerlinNoise(world.x * 0.07f + seed, world.y * 0.08f)
-            + Mathf.PerlinNoise(world.z * 0.06f, world.y * 0.05f + seed) * 0.5f;
-        return new Vector2(world.z * 0.04f + n * 0.35f, world.y * 0.04f + n * 0.28f);
+        var px = world.x * 0.055f + seed * 0.013f;
+        var py = world.y * 0.052f;
+        var pz = world.z * 0.049f;
+        var nx = Mathf.PerlinNoise(py, pz);
+        var ny = Mathf.PerlinNoise(px, pz);
+        var nz = Mathf.PerlinNoise(px, py);
+        return new Vector2(px + nx * 0.4f + nz * 0.2f, pz + ny * 0.4f + nz * 0.2f);
     }
 
     struct RockFaceGrid
