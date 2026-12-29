@@ -23,8 +23,9 @@ public static class CanyonSceneBuilder
     const float CliffUvSpan = 68f;
     const float CliffInnerSetback = 3f;
     const float SheerWallThickness = 10f;
-    const float CorridorClearance = 2.1f;
-    const float WallFaceRadius = FlightHalfWidth + 0.72f;
+    const float CorridorClearance = 1.15f;
+    const float LaneHalfWidth = 8.5f;
+    const float WallFaceRadius = FlightHalfWidth + 0.42f;
     const float StrataLayerSpacing = 5.2f;
     const float CliffBackDepth = 42f;
 
@@ -242,6 +243,60 @@ public static class CanyonSceneBuilder
         var cliff = new GameObject("Cliff_Surface");
         cliff.transform.SetParent(wallRoot.transform, false);
         AddMeshObject(cliff, CreateContinuousCliffMesh(isLeft, seed), GetMat("Mat_CliffFace"));
+        BuildLaneToe(wallRoot.transform, isLeft, seed);
+    }
+
+    static void BuildLaneToe(Transform parent, bool isLeft, float seed)
+    {
+        var mesh = CreateLaneToeMesh(isLeft, seed);
+        var go = new GameObject(isLeft ? "Cliff_LaneToe_Left" : "Cliff_LaneToe_Right");
+        go.transform.SetParent(parent, false);
+        AddMeshObject(go, mesh, GetMat("Mat_CliffFace"));
+    }
+
+    static Mesh CreateLaneToeMesh(bool isLeft, float seed)
+    {
+        var side = isLeft ? -1f : 1f;
+        const int zSeg = 120;
+        var zMin = CanyonZStart - 12f;
+        var zMax = CanyonZStart + CanyonLength + 36f;
+        var verts = new List<Vector3>(zSeg * 4);
+        var tris = new List<int>();
+        var uvs = new List<Vector2>(zSeg * 4);
+        var inner = LaneHalfWidth;
+        var outer = WallFaceRadius - 0.02f;
+
+        for (var zi = 0; zi < zSeg; zi++)
+        {
+            var tz = zi / (float)(zSeg - 1);
+            var z = Mathf.Lerp(zMin, zMax, tz);
+            var y = -0.46f + (Mathf.PerlinNoise(z * 0.03f + seed, 0.4f) - 0.5f) * 0.12f;
+            var i0 = verts.Count;
+            verts.Add(new Vector3(side * inner, y, z));
+            verts.Add(new Vector3(side * outer, y, z));
+            verts.Add(new Vector3(side * inner, y + 0.35f, z));
+            verts.Add(new Vector3(side * outer, y + 0.35f, z));
+            for (var k = 0; k < 4; k++)
+                uvs.Add(RockFaceUv(verts[i0 + k], seed + 52f));
+            if (zi == 0)
+                continue;
+            var p = i0 - 4;
+            var c = i0;
+            tris.Add(p); tris.Add(c + 1); tris.Add(c);
+            tris.Add(p); tris.Add(p + 1); tris.Add(c + 1);
+            tris.Add(p + 2); tris.Add(c + 2); tris.Add(c + 3);
+            tris.Add(p + 2); tris.Add(c + 3); tris.Add(p + 3);
+            tris.Add(p + 1); tris.Add(p + 2); tris.Add(c + 1);
+            tris.Add(c + 1); tris.Add(p + 2); tris.Add(c + 2);
+        }
+
+        ClampVerticesOutwardOnly(verts, side);
+        var mesh = new Mesh { name = isLeft ? "LaneToeLeft" : "LaneToeRight" };
+        mesh.SetVertices(verts);
+        mesh.SetUVs(0, uvs);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
+        return mesh;
     }
 
     static float CrestHeight(float z, float seed)
@@ -263,7 +318,7 @@ public static class CanyonSceneBuilder
         var crag = Mathf.PerlinNoise(z * 0.19f + seed, y * 0.31f);
         crag = Mathf.Pow(Mathf.Clamp01(crag - 0.5f), 2f) * 14f;
         var midBoost = y > 1.5f && y < 48f ? 1.55f : 1.1f;
-        var relief = (ridge * (14f + yNorm * 22f) + crag) * midBoost;
+        var relief = (ridge * (10f + yNorm * 20f) + crag) * midBoost;
         relief += MidCliffColumnRelief(y, z, seed);
         return relief;
     }
@@ -276,22 +331,22 @@ public static class CanyonSceneBuilder
         column = Mathf.Pow(Mathf.Clamp01(column - 0.44f), 1.85f);
         var vertical = Mathf.PerlinNoise(z * 0.09f + seed, y * 0.13f);
         vertical = Mathf.Pow(Mathf.Clamp01(vertical - 0.35f), 1.4f);
-        return column * vertical * 24f;
+        return column * vertical * 18f;
     }
 
     static float PlanBulge(float z, float seed)
     {
         var w0 = Mathf.PerlinNoise(z * 0.017f + seed, 0.9f);
         var w1 = Mathf.PerlinNoise(z * 0.048f, seed + 1.7f) * 0.6f;
-        return Mathf.Max(0f, w0 + w1 - 0.42f) * 16f;
+        return Mathf.Max(0f, w0 + w1 - 0.44f) * 5.5f;
     }
 
     static float OutwardMagnitude(float y, float z, float seed)
     {
         var yNorm = Mathf.Clamp01(Mathf.Max(y, 0f) / CliffHeight);
-        var core = WallFaceRadius + CliffInnerSetback + PlanBulge(z, seed) + SheerWallThickness * 0.38f;
-        var skyline = Mathf.Max(0f, Mathf.PerlinNoise(z * 0.024f + seed, 9f) - 0.45f) * 14f * yNorm;
-        return core + skyline + OutwardRelief(y, z, yNorm, seed);
+        var face = WallFaceRadius + PlanBulge(z, seed);
+        var skyline = Mathf.Max(0f, Mathf.PerlinNoise(z * 0.024f + seed, 9f) - 0.45f) * 16f * yNorm;
+        return face + skyline + OutwardRelief(y, z, yNorm, seed);
     }
 
     static Mesh CreateContinuousCliffMesh(bool isLeft, float seed)
@@ -483,7 +538,7 @@ public static class CanyonSceneBuilder
         for (var i = 0; i < verts.Count; i++)
         {
             var v = verts[i];
-            var minMag = FlightHalfWidth + 0.82f;
+            var minMag = LaneHalfWidth + 0.15f;
             var mag = Mathf.Abs(v.x);
             if (mag < minMag)
                 mag = minMag;
@@ -511,7 +566,7 @@ public static class CanyonSceneBuilder
             {
                 var tx = xi / (float)(xSeg - 1);
                 var tz = zi / (float)(zSeg - 1);
-                var x = Mathf.Lerp(-FlightHalfWidth, FlightHalfWidth, tx);
+                var x = Mathf.Lerp(-LaneHalfWidth, LaneHalfWidth, tx);
                 var z = Mathf.Lerp(CanyonZStart, CanyonZStart + CanyonLength, tz);
                 var y = -0.42f + (Mathf.PerlinNoise(z * 0.028f, 0.6f) - 0.5f) * 0.22f;
                 verts.Add(new Vector3(x, y, z));
@@ -562,11 +617,11 @@ public static class CanyonSceneBuilder
     {
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
-        RenderSettings.fogColor = new Color(0.5f, 0.46f, 0.58f);
-        RenderSettings.fogStartDistance = 62f;
-        RenderSettings.fogEndDistance = 188f;
+        RenderSettings.fogColor = new Color(0.4f, 0.36f, 0.46f);
+        RenderSettings.fogStartDistance = 82f;
+        RenderSettings.fogEndDistance = 198f;
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = new Color(0.52f, 0.56f, 0.7f);
+        RenderSettings.ambientSkyColor = new Color(0.46f, 0.48f, 0.58f);
         RenderSettings.ambientEquatorColor = new Color(0.32f, 0.28f, 0.3f);
         RenderSettings.ambientGroundColor = new Color(0.22f, 0.19f, 0.17f);
 
