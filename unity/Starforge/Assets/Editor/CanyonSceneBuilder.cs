@@ -264,12 +264,13 @@ public static class CanyonSceneBuilder
         var tris = new List<int>();
         var uvs = new List<Vector2>(zSeg * 4);
         var inner = LaneHalfWidth;
-        var outer = WallFaceRadius - 0.02f;
 
         for (var zi = 0; zi < zSeg; zi++)
         {
             var tz = zi / (float)(zSeg - 1);
             var z = Mathf.Lerp(zMin, zMax, tz);
+            var outer = OutwardMagnitude(0.4f, z, seed) - 0.35f;
+            outer = Mathf.Max(outer, WallFaceRadius + 0.5f);
             var y = -0.46f + (Mathf.PerlinNoise(z * 0.03f + seed, 0.4f) - 0.5f) * 0.12f;
             var i0 = verts.Count;
             verts.Add(new Vector3(side * inner, y, z));
