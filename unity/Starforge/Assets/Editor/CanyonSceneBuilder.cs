@@ -25,7 +25,7 @@ public static class CanyonSceneBuilder
     const float SheerWallThickness = 10f;
     const float CorridorClearance = 1.15f;
     const float LaneHalfWidth = 8.5f;
-    const float LaneEdgeRock = LaneHalfWidth + 0.05f;
+    const float LaneEdgeRock = LaneHalfWidth + 0.02f;
     const float StrataLayerSpacing = 5.2f;
     const float CliffBackDepth = 42f;
 
@@ -360,10 +360,6 @@ public static class CanyonSceneBuilder
                     tris.Add(ib); tris.Add(ic); tris.Add(id);
                     tris.Add(oa); tris.Add(ob); tris.Add(oc);
                     tris.Add(ob); tris.Add(od); tris.Add(oc);
-                    tris.Add(ia); tris.Add(oa); tris.Add(ic);
-                    tris.Add(ic); tris.Add(oa); tris.Add(oc);
-                    tris.Add(ib); tris.Add(id); tris.Add(ob);
-                    tris.Add(id); tris.Add(od); tris.Add(ob);
                 }
                 else
                 {
@@ -371,10 +367,6 @@ public static class CanyonSceneBuilder
                     tris.Add(ib); tris.Add(id); tris.Add(ic);
                     tris.Add(oa); tris.Add(oc); tris.Add(ob);
                     tris.Add(ob); tris.Add(oc); tris.Add(od);
-                    tris.Add(ia); tris.Add(ic); tris.Add(oa);
-                    tris.Add(ic); tris.Add(oc); tris.Add(oa);
-                    tris.Add(ib); tris.Add(ob); tris.Add(id);
-                    tris.Add(id); tris.Add(ob); tris.Add(od);
                 }
             }
         }
