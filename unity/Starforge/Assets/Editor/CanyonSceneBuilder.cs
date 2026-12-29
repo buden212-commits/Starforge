@@ -19,6 +19,8 @@ public static class CanyonSceneBuilder
     const float CanyonZStart = -24f;
 
     const int StrataBandCount = 5;
+    const float CliffThickness = 20f;
+    const float CliffUvSpan = 68f;
 
     public static void Build()
     {
@@ -33,8 +35,6 @@ public static class CanyonSceneBuilder
         BuildFloor(root.transform);
         BuildCliffWall(root.transform, isLeft: true);
         BuildCliffWall(root.transform, isLeft: false);
-        BuildBaseBerm(root.transform, isLeft: true);
-        BuildBaseBerm(root.transform, isLeft: false);
         ConfigureEnvironment();
         ConfigurePreviewCamera();
 
@@ -75,7 +75,7 @@ public static class CanyonSceneBuilder
         var cliffRight = GameObject.Find("Cliff_Wall_Right");
         var fog = RenderSettings.fog;
         Debug.Log($"CanyonSceneBuilder.Verify: meshes={meshes}, cliffs L/R={cliffLeft != null}/{cliffRight != null}, fog={fog}");
-        if (cliffLeft == null || cliffRight == null || meshes < 5 || !fog)
+        if (cliffLeft == null || cliffRight == null || meshes < 3 || !fog)
         {
             Debug.LogError("CanyonSceneBuilder.Verify: canyon incomplete.");
             EditorApplication.Exit(1);
@@ -119,7 +119,68 @@ public static class CanyonSceneBuilder
         CreateLitMaterial("Mat_RockRust", new Color(0.64f, 0.33f, 0.22f));
         CreateLitMaterial("Mat_RockInterior", new Color(0.2f, 0.17f, 0.15f));
         CreateLitMaterial("Mat_Accent", new Color(0.14f, 0.2f, 0.32f));
+        EnsureCliffFaceMaterial();
         AssetDatabase.SaveAssets();
+    }
+
+    static void EnsureCliffFaceMaterial()
+    {
+        const string texPath = "Assets/Materials/Canyon/Tex_CliffStrata.png";
+        const string matPath = "Assets/Materials/Canyon/Mat_CliffFace.mat";
+        var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+        if (tex == null)
+        {
+            tex = BuildStrataTexture();
+            var bytes = tex.EncodeToPNG();
+            File.WriteAllBytes(Path.Combine(Application.dataPath, "Materials/Canyon/Tex_CliffStrata.png"), bytes);
+            AssetDatabase.ImportAsset(texPath);
+            tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+        }
+
+        var existing = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        var shader = Shader.Find("Universal Render Pipeline/Lit");
+        if (existing == null)
+        {
+            existing = new Material(shader) { name = "Mat_CliffFace" };
+            AssetDatabase.CreateAsset(existing, matPath);
+        }
+
+        existing.SetTexture("_BaseMap", tex);
+        existing.SetColor("_BaseColor", Color.white);
+        existing.SetFloat("_Smoothness", 0.08f);
+        existing.SetFloat("_Metallic", 0.02f);
+        EditorUtility.SetDirty(existing);
+    }
+
+    static Texture2D BuildStrataTexture()
+    {
+        const int h = 512;
+        const int w = 4;
+        var palette = new[]
+        {
+            new Color(0.24f, 0.2f, 0.18f), new Color(0.5f, 0.34f, 0.24f),
+            new Color(0.76f, 0.56f, 0.4f), new Color(0.64f, 0.33f, 0.22f),
+            new Color(0.44f, 0.3f, 0.22f)
+        };
+        var tex = new Texture2D(w, h, TextureFormat.RGB24, false)
+        {
+            wrapMode = TextureWrapMode.Repeat,
+            filterMode = FilterMode.Bilinear
+        };
+        var bandH = h / (float)palette.Length;
+        for (var y = 0; y < h; y++)
+        {
+            var wobble = Mathf.Sin(y * 0.09f) * 3f + Mathf.Sin(y * 0.023f) * 6f;
+            var band = Mathf.FloorToInt((y + wobble) / bandH) % palette.Length;
+            if (band < 0)
+                band += palette.Length;
+            var c = palette[band];
+            for (var x = 0; x < w; x++)
+                tex.SetPixel(x, y, c);
+        }
+
+        tex.Apply();
+        return tex;
     }
 
     static void BrightenMaterials()
@@ -170,50 +231,7 @@ public static class CanyonSceneBuilder
         var wallRoot = new GameObject(isLeft ? "Cliff_Wall_Left" : "Cliff_Wall_Right");
         wallRoot.transform.SetParent(parent, false);
         var seed = isLeft ? 11f : 73f;
-
-        var frontGo = new GameObject("CliffFace");
-        frontGo.transform.SetParent(wallRoot.transform, false);
-        AddMeshObject(frontGo, CreateCliffFaceMesh(isLeft, seed, smooth: false), StrataMaterials());
-
-        var backGo = new GameObject("CliffBack");
-        backGo.transform.SetParent(wallRoot.transform, false);
-        AddMeshObject(backGo, CreateCliffFaceMesh(isLeft, seed + 99f, smooth: true, setback: 12f), GetMat("Mat_RockDark"));
-    }
-
-    static void BuildBaseBerm(Transform parent, bool isLeft)
-    {
-        var side = isLeft ? -1f : 1f;
-        var seed = isLeft ? 5f : 61f;
-        const int zSeg = 48;
-        var verts = new List<Vector3>();
-        var tris = new List<int>();
-        for (var zi = 0; zi < zSeg; zi++)
-        {
-            var tz = zi / (float)(zSeg - 1);
-            var z = Mathf.Lerp(CanyonZStart, CanyonZStart + CanyonLength, tz);
-            var y0 = -0.42f + (Mathf.PerlinNoise(z * 0.04f, seed) - 0.5f) * 0.15f;
-            var y1 = -0.18f + (Mathf.PerlinNoise(z * 0.06f, seed + 1f) - 0.5f) * 0.2f;
-            verts.Add(new Vector3(side * FlightHalfWidth, y0, z));
-            verts.Add(new Vector3(side * (FlightHalfWidth + 3.6f), y1, z));
-        }
-
-        for (var zi = 0; zi < zSeg - 1; zi++)
-        {
-            var a = zi * 2;
-            var b = a + 1;
-            var c = a + 2;
-            var d = a + 3;
-            tris.Add(a); tris.Add(c); tris.Add(b);
-            tris.Add(b); tris.Add(c); tris.Add(d);
-        }
-
-        var mesh = new Mesh { name = isLeft ? "BaseBermLeft" : "BaseBermRight" };
-        mesh.SetVertices(verts);
-        mesh.SetTriangles(tris, 0);
-        mesh.RecalculateNormals();
-        var go = new GameObject(isLeft ? "Berm_Left" : "Berm_Right");
-        go.transform.SetParent(parent, false);
-        AddMeshObject(go, mesh, GetMat("Mat_RockMid"));
+        AddMeshObject(wallRoot, CreateCliffSlabMesh(isLeft, seed), GetMat("Mat_CliffFace"));
     }
 
     static Mesh CreateCorridorFloorMesh()
@@ -255,49 +273,41 @@ public static class CanyonSceneBuilder
         return mesh;
     }
 
-    static Mesh CreateCliffFaceMesh(bool isLeft, float seed, bool smooth, float setback = 0f)
+    static Mesh CreateCliffSlabMesh(bool isLeft, float seed)
     {
-        const int yRes = 50;
-        const int zRes = 124;
+        const int yRes = 54;
+        const int zRes = 104;
         var side = isLeft ? -1f : 1f;
-        var zMin = CanyonZStart - 8f;
-        var zMax = CanyonZStart + CanyonLength + 36f;
+        var zMin = CanyonZStart - 10f;
+        var zMax = CanyonZStart + CanyonLength + 40f;
+        var grid = zRes * yRes;
 
-        var subTris = new List<int>[StrataBandCount];
-        for (var i = 0; i < StrataBandCount; i++)
-            subTris[i] = new List<int>();
-
-        var verts = new List<Vector3>();
+        var verts = new List<Vector3>(grid * 2);
+        var uvs = new List<Vector2>(grid * 2);
+        var tris = new List<int>();
 
         float Crest(float z) =>
-            46f + Mathf.PerlinNoise(z * 0.024f + seed, seed) * 26f
-                + Mathf.PerlinNoise(z * 0.06f, seed + 2f) * 11f;
+            54f + Mathf.PerlinNoise(z * 0.016f + seed, seed) * 24f
+                + Mathf.PerlinNoise(z * 0.038f, seed + 2f) * 9f;
 
-        float FaceX(float z, float y, float crest)
+        float SetbackAt(float ty)
         {
-            var yNorm = crest > 0.15f ? Mathf.Clamp01(y / crest) : 0f;
-            var bulk = Mathf.Lerp(2.5f, 14f, Mathf.Pow(yNorm, 0.88f));
-            var macroZ = (Mathf.PerlinNoise(z * 0.014f + seed, 2f) - 0.5f) * 5f;
-            var detailW = smooth ? 0f : Mathf.SmoothStep(0.22f, 0.85f, yNorm);
-            var rippleZ = smooth ? 0f : (Mathf.PerlinNoise(z * 0.036f + seed, y * 0.05f) - 0.5f) * 2.4f * detailW;
-            var rippleY = smooth ? 0f : (Mathf.PerlinNoise(z * 0.07f, y * 0.085f + seed) - 0.5f) * 1.4f * detailW;
-            var gully = smooth ? 0f : Mathf.Max(0f, Mathf.PerlinNoise(z * 0.018f + seed, yNorm * 3f) - 0.57f) * 4.5f * detailW;
-            var farT = Mathf.InverseLerp(CanyonZStart + CanyonLength - 80f, CanyonZStart + CanyonLength + 10f, z);
-            var farPull = Mathf.SmoothStep(0f, 1f, farT) * 16f;
-            return side * (FlightHalfWidth + setback + bulk + macroZ + rippleZ + rippleY - gully - farPull);
+            var recess = Mathf.Lerp(3f, 18f, Mathf.Pow(ty, 0.9f));
+            var pocket = Mathf.Max(0f, Mathf.PerlinNoise(ty * 5.5f + seed, seed * 0.17f) - 0.53f) * 7f * ty;
+            var rough = (Mathf.PerlinNoise(ty * 7.5f + seed, ty * 3f) - 0.5f) * 1.4f * Mathf.SmoothStep(0.15f, 1f, ty);
+            return recess - pocket + rough;
         }
 
-        int StrataAt(float z, float y)
+        Vector2 StrataUv(float z, float y)
         {
-            if (smooth)
-                return 0;
-            var bedding = z * 0.022f + y * 0.09f
-                + (Mathf.PerlinNoise(z * 0.04f + seed, y * 0.025f) - 0.5f) * 0.08f;
-            var idx = Mathf.FloorToInt(bedding * 1.1f) % StrataBandCount;
-            return idx < 0 ? idx + StrataBandCount : idx;
+            var v = (y + z * 0.16f) / CliffUvSpan;
+            v += (Mathf.PerlinNoise(z * 0.018f, y * 0.05f + seed) - 0.5f) * 0.04f;
+            var u = (z - zMin) / (zMax - zMin);
+            return new Vector2(u * 2.5f, v * 5.5f);
         }
 
-        int Idx(int zi, int yi) => zi * yRes + yi;
+        int F(int zi, int yi) => zi * yRes + yi;
+        int B(int zi, int yi) => grid + zi * yRes + yi;
 
         for (var zi = 0; zi < zRes; zi++)
         {
@@ -307,10 +317,16 @@ public static class CanyonSceneBuilder
             for (var yi = 0; yi < yRes; yi++)
             {
                 var ty = yi / (float)(yRes - 1);
-                var y = Mathf.Lerp(-0.36f, crest, ty);
-                if (yi >= yRes - 4)
-                    y += (Mathf.PerlinNoise(z * 0.31f, seed + yi) - 0.5f) * 5f;
-                verts.Add(new Vector3(FaceX(z, y, crest), y, z));
+                var y = Mathf.Lerp(-0.34f, crest, ty);
+                if (yi >= yRes - 5)
+                    y += (Mathf.PerlinNoise(z * 0.22f, seed + yi * 0.3f) - 0.5f) * 7f;
+                var farT = Mathf.InverseLerp(CanyonZStart + CanyonLength - 75f, CanyonZStart + CanyonLength + 15f, z);
+                var farPull = Mathf.SmoothStep(0f, 1f, farT) * 18f;
+                var xf = side * (FlightHalfWidth + SetbackAt(ty) - farPull);
+                verts.Add(new Vector3(xf, y, z));
+                uvs.Add(StrataUv(z, y));
+                verts.Add(new Vector3(xf + side * CliffThickness, y, z));
+                uvs.Add(StrataUv(z, y));
             }
         }
 
@@ -318,33 +334,69 @@ public static class CanyonSceneBuilder
         {
             for (var yi = 0; yi < yRes - 1; yi++)
             {
-                var a = Idx(zi, yi);
-                var b = Idx(zi + 1, yi);
-                var c = Idx(zi, yi + 1);
-                var d = Idx(zi + 1, yi + 1);
-                var zMid = (verts[a].z + verts[d].z) * 0.5f;
-                var yMid = (verts[a].y + verts[d].y) * 0.5f;
-                var band = StrataAt(zMid, yMid);
-
+                var fa = F(zi, yi);
+                var fb = F(zi + 1, yi);
+                var fc = F(zi, yi + 1);
+                var fd = F(zi + 1, yi + 1);
                 if (isLeft)
                 {
-                    subTris[band].Add(a); subTris[band].Add(c); subTris[band].Add(b);
-                    subTris[band].Add(b); subTris[band].Add(c); subTris[band].Add(d);
+                    tris.Add(fa); tris.Add(fc); tris.Add(fb);
+                    tris.Add(fb); tris.Add(fc); tris.Add(fd);
                 }
                 else
                 {
-                    subTris[band].Add(a); subTris[band].Add(b); subTris[band].Add(c);
-                    subTris[band].Add(b); subTris[band].Add(d); subTris[band].Add(c);
+                    tris.Add(fa); tris.Add(fb); tris.Add(fc);
+                    tris.Add(fb); tris.Add(fd); tris.Add(fc);
+                }
+
+                var ba = B(zi, yi);
+                var bb = B(zi + 1, yi);
+                var bc = B(zi, yi + 1);
+                var bd = B(zi + 1, yi + 1);
+                if (isLeft)
+                {
+                    tris.Add(ba); tris.Add(bb); tris.Add(bc);
+                    tris.Add(bb); tris.Add(bd); tris.Add(bc);
+                }
+                else
+                {
+                    tris.Add(ba); tris.Add(bc); tris.Add(bb);
+                    tris.Add(bb); tris.Add(bc); tris.Add(bd);
                 }
             }
         }
 
-        var mesh = new Mesh { name = isLeft ? "CliffFaceLeft" : "CliffFaceRight" };
+        void SideEnd(int zi)
+        {
+            for (var yi = 0; yi < yRes - 1; yi++)
+            {
+                var fa = F(zi, yi);
+                var fc = F(zi, yi + 1);
+                var ba = B(zi, yi);
+                var bc = B(zi, yi + 1);
+                tris.Add(fa); tris.Add(ba); tris.Add(fc);
+                tris.Add(ba); tris.Add(bc); tris.Add(fc);
+            }
+        }
+
+        SideEnd(0);
+        SideEnd(zRes - 1);
+
+        for (var zi = 0; zi < zRes - 1; zi++)
+        {
+            var fa = F(zi, yRes - 1);
+            var fb = F(zi + 1, yRes - 1);
+            var ba = B(zi, yRes - 1);
+            var bb = B(zi + 1, yRes - 1);
+            tris.Add(fa); tris.Add(fb); tris.Add(ba);
+            tris.Add(fb); tris.Add(bb); tris.Add(ba);
+        }
+
+        var mesh = new Mesh { name = isLeft ? "CliffSlabLeft" : "CliffSlabRight" };
         mesh.indexFormat = IndexFormat.UInt32;
         mesh.SetVertices(verts);
-        mesh.subMeshCount = StrataBandCount;
-        for (var s = 0; s < StrataBandCount; s++)
-            mesh.SetTriangles(subTris[s], s);
+        mesh.SetUVs(0, uvs);
+        mesh.SetTriangles(tris, 0);
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
         return mesh;
@@ -375,8 +427,8 @@ public static class CanyonSceneBuilder
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
         RenderSettings.fogColor = new Color(0.58f, 0.54f, 0.66f);
-        RenderSettings.fogStartDistance = 28f;
-        RenderSettings.fogEndDistance = 175f;
+        RenderSettings.fogStartDistance = 16f;
+        RenderSettings.fogEndDistance = 118f;
         RenderSettings.ambientMode = AmbientMode.Trilight;
         RenderSettings.ambientSkyColor = new Color(0.52f, 0.56f, 0.7f);
         RenderSettings.ambientEquatorColor = new Color(0.4f, 0.36f, 0.38f);
