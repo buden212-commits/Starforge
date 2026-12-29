@@ -3,6 +3,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 
 /// <summary>
@@ -39,6 +40,18 @@ public static class CanyonSceneBuilder
             CapturePreview(screenshotPath);
 
         Debug.Log($"CanyonSceneBuilder: scene saved with {CountMeshes(root.transform)} mesh renderers under Canyon.");
+    }
+
+    /// <summary>Updates lighting, fog, and Main Camera without rebuilding canyon meshes.</summary>
+    public static void RefreshPresentation()
+    {
+        var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+        BrightenMaterials();
+        ConfigureEnvironment();
+        ConfigurePreviewCamera();
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        Debug.Log("CanyonSceneBuilder.RefreshPresentation: saved scene lighting and camera.");
     }
 
     public static void Verify()
@@ -82,13 +95,33 @@ public static class CanyonSceneBuilder
 
     static void EnsureMaterials()
     {
-        CreateLitMaterial("Mat_Floor", new Color(0.22f, 0.2f, 0.18f));
-        CreateLitMaterial("Mat_RockDark", new Color(0.12f, 0.11f, 0.14f));
-        CreateLitMaterial("Mat_RockMid", new Color(0.35f, 0.22f, 0.16f));
-        CreateLitMaterial("Mat_RockLight", new Color(0.55f, 0.38f, 0.26f));
-        CreateLitMaterial("Mat_RockRust", new Color(0.45f, 0.18f, 0.12f));
-        CreateLitMaterial("Mat_Accent", new Color(0.08f, 0.12f, 0.22f));
+        CreateLitMaterial("Mat_Floor", new Color(0.32f, 0.29f, 0.26f));
+        CreateLitMaterial("Mat_RockDark", new Color(0.2f, 0.18f, 0.22f));
+        CreateLitMaterial("Mat_RockMid", new Color(0.48f, 0.32f, 0.24f));
+        CreateLitMaterial("Mat_RockLight", new Color(0.68f, 0.48f, 0.34f));
+        CreateLitMaterial("Mat_RockRust", new Color(0.58f, 0.28f, 0.2f));
+        CreateLitMaterial("Mat_Accent", new Color(0.14f, 0.2f, 0.32f));
         AssetDatabase.SaveAssets();
+    }
+
+    static void BrightenMaterials()
+    {
+        EnsureMaterials();
+        SetMatColor("Mat_Floor", new Color(0.32f, 0.29f, 0.26f));
+        SetMatColor("Mat_RockDark", new Color(0.2f, 0.18f, 0.22f));
+        SetMatColor("Mat_RockMid", new Color(0.48f, 0.32f, 0.24f));
+        SetMatColor("Mat_RockLight", new Color(0.68f, 0.48f, 0.34f));
+        SetMatColor("Mat_RockRust", new Color(0.58f, 0.28f, 0.2f));
+        SetMatColor("Mat_Accent", new Color(0.14f, 0.2f, 0.32f));
+        AssetDatabase.SaveAssets();
+    }
+
+    static void SetMatColor(string name, Color baseColor)
+    {
+        var mat = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsFolder}/{name}.mat");
+        if (mat == null) return;
+        mat.SetColor("_BaseColor", baseColor);
+        EditorUtility.SetDirty(mat);
     }
 
     static Material CreateLitMaterial(string name, Color baseColor)
@@ -96,7 +129,11 @@ public static class CanyonSceneBuilder
         var path = $"{MaterialsFolder}/{name}.mat";
         var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (existing != null)
+        {
+            existing.SetColor("_BaseColor", baseColor);
+            EditorUtility.SetDirty(existing);
             return existing;
+        }
 
         var shader = Shader.Find("Universal Render Pipeline/Lit");
         var mat = new Material(shader) { name = name };
@@ -215,20 +252,45 @@ public static class CanyonSceneBuilder
     {
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Exponential;
-        RenderSettings.fogColor = new Color(0.42f, 0.38f, 0.45f);
-        RenderSettings.fogDensity = 0.012f;
+        RenderSettings.fogColor = new Color(0.62f, 0.56f, 0.68f);
+        RenderSettings.fogDensity = 0.0045f;
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = new Color(0.35f, 0.42f, 0.55f);
-        RenderSettings.ambientEquatorColor = new Color(0.25f, 0.22f, 0.28f);
-        RenderSettings.ambientGroundColor = new Color(0.08f, 0.07f, 0.09f);
+        RenderSettings.ambientSkyColor = new Color(0.55f, 0.58f, 0.72f);
+        RenderSettings.ambientEquatorColor = new Color(0.38f, 0.34f, 0.4f);
+        RenderSettings.ambientGroundColor = new Color(0.18f, 0.16f, 0.14f);
 
         var sun = Object.FindAnyObjectByType<Light>();
         if (sun != null && sun.type == LightType.Directional)
         {
-            sun.color = new Color(1f, 0.92f, 0.82f);
-            sun.intensity = 1.35f;
-            sun.transform.rotation = Quaternion.Euler(42f, -28f, 0f);
+            sun.color = new Color(1f, 0.95f, 0.88f);
+            sun.intensity = 2.4f;
+            sun.transform.rotation = Quaternion.Euler(38f, -22f, 0f);
         }
+
+        EnsureCorridorFillLight();
+    }
+
+    static void EnsureCorridorFillLight()
+    {
+        const string lightName = "CanyonFillLight";
+        var go = GameObject.Find(lightName);
+        if (go != null && go.GetComponent<Light>() == null)
+        {
+            Object.DestroyImmediate(go);
+            go = null;
+        }
+
+        if (go == null)
+            go = new GameObject(lightName);
+
+        var light = go.GetComponent<Light>();
+        if (light == null)
+            light = go.AddComponent<Light>();
+        light.type = LightType.Directional;
+        light.color = new Color(0.75f, 0.8f, 0.95f);
+        light.intensity = 0.85f;
+        light.shadows = LightShadows.None;
+        go.transform.rotation = Quaternion.Euler(12f, 158f, 0f);
     }
 
     static void ConfigurePreviewCamera()
@@ -237,14 +299,21 @@ public static class CanyonSceneBuilder
         if (camGo == null)
             return;
 
-        camGo.transform.position = new Vector3(0f, 38f, -30f);
-        camGo.transform.rotation = Quaternion.Euler(48f, 0f, 0f);
+        // Inside the flight corridor, looking down +Z with both walls in frame.
+        camGo.transform.position = new Vector3(0f, 14f, 22f);
+        camGo.transform.rotation = Quaternion.Euler(6f, 0f, 0f);
         var cam = camGo.GetComponent<Camera>();
         if (cam != null)
         {
-            cam.farClipPlane = 800f;
-            cam.fieldOfView = 55f;
+            cam.nearClipPlane = 0.5f;
+            cam.farClipPlane = 600f;
+            cam.fieldOfView = 72f;
+            cam.backgroundColor = new Color(0.55f, 0.58f, 0.68f);
         }
+
+        var urp = camGo.GetComponent<UniversalAdditionalCameraData>();
+        if (urp != null)
+            urp.renderPostProcessing = false;
     }
 
     static void CapturePreview(string outputPath)
