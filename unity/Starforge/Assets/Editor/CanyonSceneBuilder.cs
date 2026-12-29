@@ -22,6 +22,7 @@ public static class CanyonSceneBuilder
     const float CliffHeight = 58f;
     const float CliffUvSpan = 68f;
     const float CliffInnerSetback = 9f;
+    const float SheerWallThickness = 20f;
     const float CorridorClearance = 5.8f;
     const float StrataLayerSpacing = 8.5f;
     const float CliffBackDepth = 42f;
@@ -44,10 +45,6 @@ public static class CanyonSceneBuilder
 
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
-
-        var screenshotPath = System.Environment.GetEnvironmentVariable("STARFORGE_CANYON_SCREENSHOT");
-        if (!string.IsNullOrEmpty(screenshotPath))
-            CapturePreview(screenshotPath);
 
         Debug.Log($"CanyonSceneBuilder: scene saved with {CountMeshes(root.transform)} mesh renderers under Canyon.");
     }
@@ -116,7 +113,7 @@ public static class CanyonSceneBuilder
 
     static void EnsureMaterials()
     {
-        CreateLitMaterial("Mat_Floor", new Color(0.34f, 0.3f, 0.27f));
+        CreateLitMaterial("Mat_Floor", new Color(0.28f, 0.25f, 0.22f));
         CreateLitMaterial("Mat_RockDark", new Color(0.24f, 0.2f, 0.18f));
         CreateLitMaterial("Mat_RockMid", new Color(0.5f, 0.35f, 0.25f));
         CreateLitMaterial("Mat_RockLight", new Color(0.74f, 0.54f, 0.39f));
@@ -243,7 +240,6 @@ public static class CanyonSceneBuilder
         var cliff = new GameObject("Cliff_Surface");
         cliff.transform.SetParent(wallRoot.transform, false);
         AddMeshObject(cliff, CreateContinuousCliffMesh(isLeft, seed), StrataMaterials());
-        BuildCliffButtresses(wallRoot.transform, isLeft, seed);
     }
 
     static float CrestHeight(float z, float seed)
@@ -259,22 +255,19 @@ public static class CanyonSceneBuilder
         return FlightHalfWidth + CorridorClearance + low;
     }
 
-    /// <summary>Shell thickness grows with height; relief is strictly outward (never narrows the lane).</summary>
-    static float OutwardShellAndRelief(float y, float z, float yNorm, float seed)
+  /// <summary>Outward relief on top of a sheer wall plane (no slope toward the lane).</summary>
+    static float OutwardRelief(float y, float z, float yNorm, float seed)
     {
-        var shell = CliffInnerSetback + 6f + Mathf.Pow(yNorm, 0.45f) * 34f;
-        if (y < 10f)
-            shell += 2f;
-
         var n0 = Mathf.PerlinNoise(z * 0.016f + seed, y * 0.022f);
         var n1 = Mathf.PerlinNoise(z * 0.042f, y * 0.068f + seed) * 0.6f;
         var n2 = Mathf.PerlinNoise(z * 0.11f + seed * 0.17f, y * 0.14f) * 0.35f;
-        var ridge = Mathf.Pow(Mathf.Clamp01(n0 + n1 + n2 - 0.38f), 1.65f);
+        var ridge = Mathf.Pow(Mathf.Clamp01(n0 + n1 + n2 - 0.36f), 1.55f);
         var crag = Mathf.PerlinNoise(z * 0.19f + seed, y * 0.31f);
-        crag = Mathf.Pow(Mathf.Clamp01(crag - 0.55f), 2.1f) * 10f;
-        var relief = ridge * (18f + yNorm * 32f) + crag;
+        crag = Mathf.Pow(Mathf.Clamp01(crag - 0.5f), 2f) * 14f;
+        var midBoost = y > 4f && y < 46f ? 1.35f : 0.85f;
+        var relief = (ridge * (16f + yNorm * 28f) + crag) * midBoost;
         relief += MidCliffColumnRelief(y, z, seed);
-        return shell + relief;
+        return relief;
     }
 
     static float MidCliffColumnRelief(float y, float z, float seed)
@@ -291,7 +284,12 @@ public static class CanyonSceneBuilder
     static float OutwardMagnitude(float y, float z, float seed)
     {
         var yNorm = Mathf.Clamp01(Mathf.Max(y, 0f) / CliffHeight);
-        return CorridorWallRadius(y) + OutwardShellAndRelief(y, z, yNorm, seed);
+        var sheer = CorridorWallRadius(Mathf.Max(y, 3f)) + CliffInnerSetback + SheerWallThickness;
+        var toe = CorridorWallRadius(y) + CliffInnerSetback + 5f;
+        var floorBlend = Mathf.SmoothStep(0f, 1f, (y + 0.2f) / 2.8f);
+        var baseMag = Mathf.Lerp(toe, sheer, floorBlend);
+        var skyline = Mathf.Max(0f, Mathf.PerlinNoise(z * 0.024f + seed, 9f) - 0.45f) * 10f * yNorm;
+        return baseMag + skyline + OutwardRelief(y, z, yNorm, seed);
     }
 
     static Mesh CreateContinuousCliffMesh(bool isLeft, float seed)
@@ -418,56 +416,6 @@ public static class CanyonSceneBuilder
         return mesh;
     }
 
-    static void BuildCliffButtresses(Transform parent, bool isLeft, float seed)
-    {
-        var side = isLeft ? -1f : 1f;
-        var index = 0;
-        for (var z = CanyonZStart + 6f; z < CanyonZStart + CanyonLength - 4f; z += 11.5f)
-        {
-            var wobble = (Mathf.PerlinNoise(z * 0.07f + seed, 1.2f) - 0.5f) * 6f;
-            var zz = z + wobble;
-            if (Mathf.PerlinNoise(zz * 0.033f + seed, 4.8f) < 0.38f)
-                continue;
-
-            var yBase = 3f + Mathf.PerlinNoise(zz * 0.05f, seed + 2f) * 22f;
-            var height = 10f + Mathf.PerlinNoise(seed, zz * 0.04f) * 20f;
-            var thickness = 7f + Mathf.PerlinNoise(zz * 0.08f + seed, 8f) * 14f;
-            var yMid = yBase + height * 0.5f;
-            var inner = OutwardMagnitude(yMid, zz, seed) + 0.4f;
-            var mesh = CreateOutwardSlabMesh(side, inner, inner + thickness, yBase, yBase + height, zz - 5f, zz + 5f);
-            var go = new GameObject($"Buttress_{(isLeft ? "L" : "R")}_{index++}");
-            go.transform.SetParent(parent, false);
-            AddMeshObject(go, mesh, StrataMaterials());
-        }
-    }
-
-    static Mesh CreateOutwardSlabMesh(float side, float innerMag, float outerMag, float y0, float y1, float z0, float z1)
-    {
-        innerMag = Mathf.Max(innerMag, CorridorWallRadius(y0));
-        outerMag = Mathf.Max(outerMag, innerMag + 2f);
-        var xi = side * innerMag;
-        var xo = side * outerMag;
-        Vector3[] verts =
-        {
-            new(xi, y0, z0), new(xo, y0, z0), new(xo, y1, z0), new(xi, y1, z0),
-            new(xi, y0, z1), new(xo, y0, z1), new(xo, y1, z1), new(xi, y1, z1)
-        };
-        var tris = new[]
-        {
-            0, 2, 1, 0, 3, 2,
-            5, 6, 4, 4, 6, 7,
-            3, 7, 2, 2, 7, 6,
-            0, 1, 4, 4, 1, 5,
-            0, 4, 3, 3, 4, 7,
-            1, 2, 5, 5, 2, 6
-        };
-        var mesh = new Mesh { name = "CliffButtress" };
-        mesh.vertices = verts;
-        mesh.triangles = tris;
-        mesh.RecalculateNormals();
-        return mesh;
-    }
-
     static Mesh ToFlatShadedMesh(List<Vector3> verts, List<Vector2> uvs, List<int> tris)
     {
         var outVerts = new List<Vector3>(tris.Count);
@@ -569,7 +517,7 @@ public static class CanyonSceneBuilder
                 var tz = zi / (float)(zSeg - 1);
                 var x = Mathf.Lerp(-FlightHalfWidth, FlightHalfWidth, tx);
                 var z = Mathf.Lerp(CanyonZStart, CanyonZStart + CanyonLength, tz);
-                var y = -0.42f + (Mathf.PerlinNoise(x * 0.08f, z * 0.025f) - 0.5f) * 0.35f;
+                var y = -0.42f + (Mathf.PerlinNoise(z * 0.028f, 0.6f) - 0.5f) * 0.22f;
                 verts.Add(new Vector3(x, y, z));
             }
         }
@@ -661,14 +609,14 @@ public static class CanyonSceneBuilder
         if (camGo == null)
             return;
 
-        camGo.transform.position = new Vector3(0f, 17f, 8f);
-        camGo.transform.rotation = Quaternion.Euler(11f, 0f, 0f);
+        camGo.transform.position = new Vector3(0f, 24f, -26f);
+        camGo.transform.rotation = Quaternion.Euler(42f, 0f, 0f);
         var cam = camGo.GetComponent<Camera>();
         if (cam != null)
         {
-            cam.nearClipPlane = 0.5f;
-            cam.farClipPlane = 450f;
-            cam.fieldOfView = 72f;
+            cam.nearClipPlane = 0.3f;
+            cam.farClipPlane = 500f;
+            cam.fieldOfView = 62f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = RenderSettings.fogColor;
         }
@@ -676,52 +624,5 @@ public static class CanyonSceneBuilder
         var urp = camGo.GetComponent<UniversalAdditionalCameraData>();
         if (urp != null)
             urp.renderPostProcessing = false;
-    }
-
-    static void CapturePreview(string outputPath)
-    {
-        var camGo = GameObject.FindGameObjectWithTag("MainCamera");
-        if (camGo == null)
-            return;
-        var cam = camGo.GetComponent<Camera>();
-        if (cam == null)
-            return;
-
-        Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? ".");
-        const int w = 1280;
-        const int h = 720;
-
-        var fogStart = RenderSettings.fogStartDistance;
-        var fogEnd = RenderSettings.fogEndDistance;
-        var fogColor = RenderSettings.fogColor;
-        RenderSettings.fogStartDistance = 120f;
-        RenderSettings.fogEndDistance = 340f;
-        RenderSettings.fogColor = new Color(0.64f, 0.6f, 0.7f);
-
-        var pos = camGo.transform.position;
-        var rot = camGo.transform.rotation;
-        camGo.transform.position = new Vector3(0f, 19f, 2f);
-        camGo.transform.rotation = Quaternion.Euler(13f, 0f, 0f);
-
-        var rt = new RenderTexture(w, h, 24);
-        var prev = cam.targetTexture;
-        cam.targetTexture = rt;
-        cam.Render();
-        RenderTexture.active = rt;
-        var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
-        tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
-        tex.Apply();
-        cam.targetTexture = prev;
-        RenderTexture.active = null;
-        rt.Release();
-        Object.DestroyImmediate(rt);
-        File.WriteAllBytes(outputPath, tex.EncodeToPNG());
-        Object.DestroyImmediate(tex);
-
-        camGo.transform.position = pos;
-        camGo.transform.rotation = rot;
-        RenderSettings.fogStartDistance = fogStart;
-        RenderSettings.fogEndDistance = fogEnd;
-        RenderSettings.fogColor = fogColor;
     }
 }
