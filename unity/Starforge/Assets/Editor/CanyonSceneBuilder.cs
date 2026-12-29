@@ -297,8 +297,11 @@ public static class CanyonSceneBuilder
     {
         var yNorm = Mathf.Clamp01(Mathf.Max(y, 0f) / CliffHeight);
         var laneEdge = InnerWallMagnitude(z, seed);
+        if (y < 0.4f)
+            return laneEdge + 0.06f;
+        var rise = Mathf.Pow(yNorm, 0.72f);
         var skyline = Mathf.Max(0f, Mathf.PerlinNoise(z * 0.024f + seed, 9f) - 0.45f) * 20f * yNorm;
-        var relief = OutwardRelief(y, z, yNorm, seed) + PlanBulge(z, seed) * 0.55f;
+        var relief = (OutwardRelief(y, z, yNorm, seed) + PlanBulge(z, seed) * 0.55f) * Mathf.Lerp(0.25f, 1f, rise);
         return laneEdge + skyline + relief;
     }
 
