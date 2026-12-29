@@ -33,6 +33,8 @@ public static class CanyonSceneBuilder
         BuildFloor(root.transform);
         BuildTerracedCliffWall(root.transform, isLeft: true);
         BuildTerracedCliffWall(root.transform, isLeft: false);
+        BuildRockSpurs(root.transform, isLeft: true);
+        BuildRockSpurs(root.transform, isLeft: false);
         ConfigureEnvironment();
         ConfigurePreviewCamera();
 
@@ -161,7 +163,7 @@ public static class CanyonSceneBuilder
         var wallRoot = new GameObject(isLeft ? "Cliff_Wall_Left" : "Cliff_Wall_Right");
         wallRoot.transform.SetParent(parent, false);
         var seed = isLeft ? 11f : 73f;
-        var mesh = CreateSolidStratifiedCliffMesh(isLeft, seed);
+        var mesh = CreateDisplacedCliffMassMesh(isLeft, seed);
         AddMeshObject(wallRoot, mesh, StrataMaterials());
     }
 
@@ -204,34 +206,49 @@ public static class CanyonSceneBuilder
         return mesh;
     }
 
-    static Mesh CreateSolidStratifiedCliffMesh(bool isLeft, float seed)
+    static Mesh CreateDisplacedCliffMassMesh(bool isLeft, float seed)
     {
-        const int yRes = 28;
+        const int yRes = 36;
         var side = isLeft ? -1f : 1f;
         var subTris = new List<int>[StrataBandCount];
         for (var i = 0; i < StrataBandCount; i++)
             subTris[i] = new List<int>();
 
         var verts = new List<Vector3>();
-        var uvs = new List<Vector2>();
 
         float Crest(float z) =>
-            36f + Mathf.PerlinNoise(z * 0.032f + seed, seed) * 20f
-                + Mathf.PerlinNoise(z * 0.08f + 3f, seed + 1f) * 8f;
+            42f + Mathf.PerlinNoise(z * 0.028f + seed, seed) * 24f
+                + Mathf.PerlinNoise(z * 0.07f, seed + 1f) * 10f;
 
-        float FaceX(float z, float yNorm)
+        float BandY(float z, int bandIndex, float crest)
         {
-            var bulk = Mathf.Lerp(1.2f, 13f, Mathf.Pow(yNorm, 0.9f));
-            bulk += Mathf.PerlinNoise(z * 0.04f, seed) * 3f;
-            var sweep = Mathf.PerlinNoise(z * 0.1f, yNorm * 2f + seed) * Mathf.Lerp(0.4f, 2.2f, yNorm);
-            return side * (CorridorHalfWidth + bulk + sweep);
+            var t = bandIndex / (float)StrataBandCount;
+            var wobble = (Mathf.PerlinNoise(z * 0.13f + bandIndex * 1.1f, seed + bandIndex) - 0.5f) * 4f;
+            if (bandIndex == StrataBandCount)
+                wobble += (Mathf.PerlinNoise(z * 0.19f, seed + 40f) - 0.5f) * 7f;
+            return crest * t + wobble;
         }
 
-        int StrataBand(float yNorm, float z)
+        float FaceX(float z, float y, float crest)
         {
-            var wobble = (Mathf.PerlinNoise(z * 0.16f, yNorm * 5f + seed) - 0.5f) * 0.12f;
-            var t = Mathf.Clamp01(yNorm + wobble);
-            var b = Mathf.FloorToInt(t * StrataBandCount);
+            var yNorm = crest > 0.1f ? Mathf.Clamp01(y / crest) : 0f;
+            var taper = Mathf.Lerp(2f, 16f, Mathf.Pow(yNorm, 0.82f));
+            var ripples = Mathf.PerlinNoise(z * 0.06f, y * 0.12f + seed) * Mathf.Lerp(1f, 2.5f, yNorm);
+            var alcove = Mathf.Max(0f, Mathf.PerlinNoise(z * 0.04f, yNorm * 5f + seed) - 0.42f) * 9f;
+            var buttress = Mathf.Max(0f, Mathf.PerlinNoise(z * 0.015f + 8f, seed + 5f) - 0.62f) * 7f;
+            var bandIndex = Mathf.FloorToInt(yNorm * StrataBandCount);
+            if (bandIndex >= StrataBandCount) bandIndex = StrataBandCount - 1;
+            var bandTopY = BandY(z, bandIndex + 1, crest);
+            var lip = 0f;
+            if (y > bandTopY - 0.8f && y < bandTopY + 0.3f)
+                lip = -2.2f;
+            return side * (CorridorHalfWidth + taper + ripples + buttress - alcove + lip);
+        }
+
+        int StrataAt(float yNorm, float z)
+        {
+            var wobble = (Mathf.PerlinNoise(z * 0.15f, yNorm * 5f + seed) - 0.5f) * 0.1f;
+            var b = Mathf.FloorToInt(Mathf.Clamp01(yNorm + wobble) * StrataBandCount);
             return b >= StrataBandCount ? StrataBandCount - 1 : b;
         }
 
@@ -245,12 +262,11 @@ public static class CanyonSceneBuilder
             for (var yi = 0; yi < yRes; yi++)
             {
                 var ty = yi / (float)(yRes - 1);
-                var y = Mathf.Lerp(-0.4f, crest, ty);
-                if (yi == yRes - 1)
-                    y += (Mathf.PerlinNoise(z * 0.28f, seed) - 0.5f) * 4f;
-                var x = FaceX(z, ty);
+                var y = Mathf.Lerp(-0.42f, crest, ty);
+                if (yi >= yRes - 3)
+                    y += (Mathf.PerlinNoise(z * 0.31f, seed) - 0.5f) * 5f * (yi - (yRes - 3));
+                var x = FaceX(z, y, crest);
                 verts.Add(new Vector3(x, y, z));
-                uvs.Add(new Vector2(ty, tz));
             }
         }
 
@@ -262,11 +278,10 @@ public static class CanyonSceneBuilder
                 var b = Idx(zi + 1, yi);
                 var c = Idx(zi, yi + 1);
                 var d = Idx(zi + 1, yi + 1);
-                var midY = (verts[a].y + verts[d].y) * 0.5f;
                 var zMid = (verts[a].z + verts[d].z) * 0.5f;
+                var yMid = (verts[a].y + verts[d].y) * 0.5f;
                 var crestMid = Crest(zMid);
-                var yNorm = crestMid > 0.1f ? midY / crestMid : 0f;
-                var band = StrataBand(yNorm, zMid);
+                var band = StrataAt(yMid / crestMid, zMid);
 
                 if (isLeft)
                 {
@@ -281,14 +296,92 @@ public static class CanyonSceneBuilder
             }
         }
 
-        var mesh = new Mesh { name = isLeft ? "SolidCliffLeft" : "SolidCliffRight" };
+        var mesh = new Mesh { name = isLeft ? "DisplacedCliffLeft" : "DisplacedCliffRight" };
+        mesh.indexFormat = IndexFormat.UInt32;
         mesh.SetVertices(verts);
-        mesh.SetUVs(0, uvs);
         mesh.subMeshCount = StrataBandCount;
         for (var s = 0; s < StrataBandCount; s++)
             mesh.SetTriangles(subTris[s], s);
         mesh.RecalculateNormals();
         mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    static void BuildRockSpurs(Transform parent, bool isLeft)
+    {
+        var side = isLeft ? -1f : 1f;
+        var seed = isLeft ? 31f : 97f;
+        var root = new GameObject(isLeft ? "Cliff_Spurs_Left" : "Cliff_Spurs_Right");
+        root.transform.SetParent(parent, false);
+
+        for (var i = 0; i < 8; i++)
+        {
+            var z = CanyonZStart + 24f + i * 32f + Mathf.PerlinNoise(i, seed) * 12f;
+            var crest = 42f + Mathf.PerlinNoise(z * 0.03f, seed) * 18f;
+            var yBase = crest * (0.25f + Mathf.PerlinNoise(i + 2f, seed) * 0.45f);
+            var setback = CorridorHalfWidth + 6f + Mathf.PerlinNoise(z * 0.05f, seed + i) * 8f;
+            var protrude = 3f + Mathf.PerlinNoise(i, seed + 1f) * 4f;
+
+            var spur = new GameObject($"Spur_{i:00}");
+            spur.transform.SetParent(root.transform, false);
+            spur.transform.localPosition = new Vector3(side * (setback - side * protrude * 0.5f), yBase, z);
+            var mat = StrataMaterials()[i % StrataBandCount];
+            AddMeshObject(spur, CreateRockSpurMesh(side, protrude, 10f + i % 4 * 2f, 14f + i % 3 * 3f, seed + i), mat);
+        }
+    }
+
+    static Mesh CreateRockSpurMesh(float side, float protrude, float height, float depthZ, float seed)
+    {
+        var halfZ = depthZ * 0.5f;
+        var halfH = height * 0.5f;
+        var front = 0f;
+        var back = -side * protrude;
+        var top = halfH;
+        var bot = -halfH;
+
+        var v = new[]
+        {
+            new Vector3(front, bot, -halfZ), new Vector3(front, top, -halfZ),
+            new Vector3(back, top, -halfZ), new Vector3(back, bot, -halfZ),
+            new Vector3(front, bot, halfZ), new Vector3(front, top, halfZ),
+            new Vector3(back, top, halfZ), new Vector3(back, bot, halfZ)
+        };
+        for (var i = 0; i < v.Length; i++)
+        {
+            v[i].y += (Mathf.PerlinNoise(seed + i, i) - 0.5f) * 1.2f;
+            v[i].x += (Mathf.PerlinNoise(i, seed) - 0.5f) * 0.8f;
+        }
+
+        var tris = new List<int>();
+        void Face(int a, int b, int c, int d)
+        {
+            tris.Add(a); tris.Add(b); tris.Add(c);
+            tris.Add(c); tris.Add(b); tris.Add(d);
+        }
+
+        if (side < 0)
+        {
+            Face(0, 1, 3, 2);
+            Face(5, 4, 6, 7);
+            Face(4, 0, 7, 3);
+            Face(1, 5, 2, 6);
+            Face(3, 2, 7, 6);
+            Face(4, 5, 0, 1);
+        }
+        else
+        {
+            Face(0, 3, 1, 2);
+            Face(5, 6, 4, 7);
+            Face(4, 7, 0, 3);
+            Face(1, 2, 5, 6);
+            Face(3, 7, 2, 6);
+            Face(4, 0, 5, 1);
+        }
+
+        var mesh = new Mesh { name = "RockSpur" };
+        mesh.SetVertices(v);
+        mesh.SetTriangles(tris, 0);
+        mesh.RecalculateNormals();
         return mesh;
     }
 
@@ -317,7 +410,7 @@ public static class CanyonSceneBuilder
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Exponential;
         RenderSettings.fogColor = new Color(0.62f, 0.56f, 0.68f);
-        RenderSettings.fogDensity = 0.0055f;
+        RenderSettings.fogDensity = 0.0062f;
         RenderSettings.ambientMode = AmbientMode.Trilight;
         RenderSettings.ambientSkyColor = new Color(0.55f, 0.58f, 0.72f);
         RenderSettings.ambientEquatorColor = new Color(0.42f, 0.38f, 0.36f);
