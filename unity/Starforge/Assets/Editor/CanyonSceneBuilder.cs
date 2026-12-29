@@ -21,9 +21,10 @@ public static class CanyonSceneBuilder
     const int StrataBandCount = 5;
     const float CliffHeight = 58f;
     const float CliffUvSpan = 68f;
-    const float CliffInnerSetback = 9f;
-    const float SheerWallThickness = 20f;
-    const float CorridorClearance = 5.8f;
+    const float CliffInnerSetback = 4f;
+    const float SheerWallThickness = 14f;
+    const float CorridorClearance = 3.2f;
+    const float InnerCliffFace = FlightHalfWidth + 3.1f;
     const float StrataLayerSpacing = 8.5f;
     const float CliffBackDepth = 42f;
 
@@ -251,7 +252,7 @@ public static class CanyonSceneBuilder
 
     static float CorridorWallRadius(float y)
     {
-        var low = y < 20f ? 3.2f + (20f - y) * 0.12f : 0.6f;
+        var low = y < 14f ? 1.6f + (14f - y) * 0.08f : 0.35f;
         return FlightHalfWidth + CorridorClearance + low;
     }
 
@@ -284,18 +285,18 @@ public static class CanyonSceneBuilder
     static float OutwardMagnitude(float y, float z, float seed)
     {
         var yNorm = Mathf.Clamp01(Mathf.Max(y, 0f) / CliffHeight);
-        var sheer = CorridorWallRadius(Mathf.Max(y, 3f)) + CliffInnerSetback + SheerWallThickness;
-        var toe = CorridorWallRadius(y) + CliffInnerSetback + 5f;
-        var floorBlend = Mathf.SmoothStep(0f, 1f, (y + 0.2f) / 2.8f);
+        var sheer = InnerCliffFace + CliffInnerSetback + SheerWallThickness;
+        var toe = CorridorWallRadius(y) + 1.2f;
+        var floorBlend = Mathf.SmoothStep(0f, 1f, (y + 0.15f) / 2.2f);
         var baseMag = Mathf.Lerp(toe, sheer, floorBlend);
-        var skyline = Mathf.Max(0f, Mathf.PerlinNoise(z * 0.024f + seed, 9f) - 0.45f) * 10f * yNorm;
+        var skyline = Mathf.Max(0f, Mathf.PerlinNoise(z * 0.024f + seed, 9f) - 0.45f) * 12f * yNorm;
         return baseMag + skyline + OutwardRelief(y, z, yNorm, seed);
     }
 
     static Mesh CreateContinuousCliffMesh(bool isLeft, float seed)
     {
-        const int yRes = 56;
-        const int zRes = 100;
+        const int yRes = 64;
+        const int zRes = 108;
         var side = isLeft ? -1f : 1f;
         var zMin = CanyonZStart - 12f;
         var zMax = CanyonZStart + CanyonLength + 36f;
