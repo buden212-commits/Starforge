@@ -24,7 +24,7 @@ public static class CanyonSceneBuilder
     const float CliffInnerSetback = 3f;
     const float SheerWallThickness = 10f;
     const float CorridorClearance = 2.1f;
-    const float WallFaceRadius = FlightHalfWidth + 0.88f;
+    const float WallFaceRadius = FlightHalfWidth + 0.72f;
     const float StrataLayerSpacing = 5.2f;
     const float CliffBackDepth = 42f;
 
@@ -168,17 +168,14 @@ public static class CanyonSceneBuilder
             {
                 var u = x / (float)size;
                 var v = y / (float)size;
-                var warp = (Mathf.PerlinNoise(u * 6f, v * 5f) - 0.5f) * 0.14f;
-                var vw = v + warp;
-                var layer = Mathf.PerlinNoise(u * 2.1f + vw * 4.5f, vw * 9f);
-                var seam = Mathf.Abs(Mathf.Sin((vw + layer * 0.22f) * Mathf.PI * 7f));
-                seam = Mathf.Pow(seam, 2.2f);
-                var n0 = Mathf.PerlinNoise(u * 8f, vw * 7f);
-                var n1 = Mathf.PerlinNoise(u * 18f, vw * 16f) * 0.5f;
-                var n = n0 + n1;
-                var c = Color.Lerp(dark, mid, layer);
-                c = Color.Lerp(c, light, Mathf.SmoothStep(0.35f, 0.85f, n) * (1f - seam * 0.45f));
-                c = Color.Lerp(c, rust, seam * 0.35f + Mathf.PerlinNoise(u * 11f, vw * 8f) * 0.12f);
+                var n0 = Mathf.PerlinNoise(u * 4.5f, v * 4.2f);
+                var n1 = Mathf.PerlinNoise(u * 10.5f + 2.1f, v * 9.5f + 1.4f) * 0.55f;
+                var n2 = Mathf.PerlinNoise(u * 21f, v * 19f) * 0.28f;
+                var n = n0 + n1 + n2;
+                var tilt = Mathf.PerlinNoise(u * 3.2f + v * 1.8f, v * 6.5f);
+                var c = Color.Lerp(dark, mid, Mathf.SmoothStep(0.2f, 0.55f, n));
+                c = Color.Lerp(c, light, Mathf.SmoothStep(0.4f, 0.82f, n + tilt * 0.15f) * 0.7f);
+                c = Color.Lerp(c, rust, Mathf.PerlinNoise(u * 7f, v * 6.5f) * 0.22f);
                 tex.SetPixel(x, y, c);
             }
         }
@@ -497,11 +494,9 @@ public static class CanyonSceneBuilder
 
     static Vector2 RockFaceUv(Vector3 world, float seed)
     {
-        var along = world.y * 0.16f + world.z * 0.05f;
-        along += (Mathf.PerlinNoise(world.z * 0.07f + seed, world.y * 0.09f) - 0.5f) * 5f;
-        var across = Mathf.Abs(world.x) * 0.11f + seed * 0.008f;
-        across += (Mathf.PerlinNoise(world.y * 0.12f, world.x * 0.06f + seed) - 0.5f) * 3.5f;
-        return new Vector2(across, along);
+        var u = world.z * 0.075f + (Mathf.PerlinNoise(world.y * 0.08f + seed, world.z * 0.04f) - 0.5f) * 2.2f;
+        var v = world.y * 0.09f + (Mathf.PerlinNoise(world.z * 0.06f, world.y * 0.07f + seed) - 0.5f) * 2.8f;
+        return new Vector2(u + seed * 0.003f, v);
     }
 
     static Mesh CreateCorridorFloorMesh()
@@ -567,7 +562,7 @@ public static class CanyonSceneBuilder
     {
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
-        RenderSettings.fogColor = new Color(0.58f, 0.54f, 0.66f);
+        RenderSettings.fogColor = new Color(0.5f, 0.46f, 0.58f);
         RenderSettings.fogStartDistance = 62f;
         RenderSettings.fogEndDistance = 188f;
         RenderSettings.ambientMode = AmbientMode.Trilight;
