@@ -17,6 +17,8 @@ public static class ShipSceneBuilder
     const string ShipMaterialsFolder = "Assets/Materials/Ship";
     const string EnvMaterialsFolder = "Assets/Materials/Environment";
 
+    const float SpawnZ = 42f;
+
     public static void Build()
     {
         Directory.CreateDirectory(Path.Combine(Application.dataPath, "Materials/Ship"));
@@ -153,8 +155,8 @@ public static class ShipSceneBuilder
     static GameObject BuildShip()
     {
         var root = new GameObject("PlayerShip");
-        root.transform.position = new Vector3(0f, 10f, 42f);
-        root.transform.rotation = Quaternion.Euler(8f, 0f, 0f);
+        root.transform.position = new Vector3(CanyonPath.CenterX(SpawnZ), 10f, SpawnZ);
+        root.transform.rotation = Quaternion.Euler(8f, CanyonPath.HeadingDegrees(SpawnZ), 0f);
         root.AddComponent<ShipFlightController>();
 
         var hullMat = GetMat(ShipMaterialsFolder, "Mat_ShipHull");
@@ -231,7 +233,7 @@ public static class ShipSceneBuilder
         cm.Lens.FieldOfView = 62f;
 
         var follow = camGo.AddComponent<CinemachineFollow>();
-        follow.FollowOffset = new Vector3(0f, 24f, -26f);
+        follow.FollowOffset = new Vector3(0f, 37f, -37f);
         follow.TrackerSettings.BindingMode = BindingMode.LockToTargetWithWorldUp;
         follow.TrackerSettings.PositionDamping = new Vector3(1.1f, 1.1f, 1.1f);
 
@@ -271,8 +273,8 @@ public static class ShipSceneBuilder
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
         RenderSettings.fogColor = new Color(0.48f, 0.44f, 0.54f);
-        RenderSettings.fogStartDistance = 52f;
-        RenderSettings.fogEndDistance = 268f;
+        RenderSettings.fogStartDistance = CanyonSceneBuilder.FogStart;
+        RenderSettings.fogEndDistance = CanyonSceneBuilder.FogEnd;
         RenderSettings.ambientMode = AmbientMode.Trilight;
         RenderSettings.ambientSkyColor = new Color(0.52f, 0.54f, 0.66f);
         RenderSettings.ambientEquatorColor = new Color(0.4f, 0.36f, 0.38f);

@@ -16,9 +16,11 @@ public class ShipFlightController : MonoBehaviour
     public float mouseSensitivity = 0.12f;
     public float pitchLimit = 28f;
 
-    /// <summary>Matches <c>CanyonSceneBuilder</c> lane half-width minus approximate ship bounds half-extent.</summary>
-    const float LaneHalfWidth = 8.5f;
-    const float ShipHalfWidthX = 3.35f;
+    /// <summary>Reach of the ship from its pivot in any heading, so a yawed nose or wing also clears the rock.</summary>
+    const float ShipRadius = 4.4f;
+
+    /// <summary>How far the pivot may move from the lane center line, measured across the lane.</summary>
+    public const float LaneClamp = CanyonPath.FloorHalfWidth - ShipRadius;
 
     float _yaw;
     float _pitch;
@@ -83,10 +85,11 @@ public class ShipFlightController : MonoBehaviour
         transform.position += velocity * Time.deltaTime;
 
         var p = transform.position;
-        var laneX = LaneHalfWidth - ShipHalfWidthX;
-        p.x = Mathf.Clamp(p.x, -laneX, laneX);
         p.y = Mathf.Clamp(p.y, 5f, 24f);
-        p.z = Mathf.Clamp(p.z, 8f, 235f);
+        p.z = Mathf.Clamp(p.z, CanyonPath.FlightMinZ, CanyonPath.FlightMaxZ);
+        var center = CanyonPath.CenterX(p.z);
+        var reach = CanyonPath.AcrossToX(LaneClamp, p.z);
+        p.x = Mathf.Clamp(p.x, center - reach, center + reach);
         transform.position = p;
     }
 
