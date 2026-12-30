@@ -16,6 +16,10 @@ public class ShipFlightController : MonoBehaviour
     public float mouseSensitivity = 0.12f;
     public float pitchLimit = 28f;
 
+    /// <summary>Matches <c>CanyonSceneBuilder</c> lane half-width minus approximate ship bounds half-extent.</summary>
+    const float LaneHalfWidth = 8.5f;
+    const float ShipHalfWidthX = 3.35f;
+
     float _yaw;
     float _pitch;
 
@@ -79,7 +83,8 @@ public class ShipFlightController : MonoBehaviour
         transform.position += velocity * Time.deltaTime;
 
         var p = transform.position;
-        p.x = Mathf.Clamp(p.x, -10f, 10f);
+        var laneX = LaneHalfWidth - ShipHalfWidthX;
+        p.x = Mathf.Clamp(p.x, -laneX, laneX);
         p.y = Mathf.Clamp(p.y, 5f, 24f);
         p.z = Mathf.Clamp(p.z, 8f, 235f);
         transform.position = p;
