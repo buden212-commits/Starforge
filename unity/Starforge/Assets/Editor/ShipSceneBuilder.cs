@@ -233,7 +233,7 @@ public static class ShipSceneBuilder
         cm.Lens.FieldOfView = 62f;
 
         var follow = camGo.AddComponent<CinemachineFollow>();
-        follow.FollowOffset = new Vector3(0f, 37f, -37f);
+        follow.FollowOffset = new Vector3(0f, 18f, -28f);
         follow.TrackerSettings.BindingMode = BindingMode.LockToTargetWithWorldUp;
         follow.TrackerSettings.PositionDamping = new Vector3(1.1f, 1.1f, 1.1f);
 
